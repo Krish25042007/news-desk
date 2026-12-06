@@ -2,89 +2,119 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>News Desk</title>
+<meta name="description" content="Private daily briefing on Indian markets, the economy and world news.">
 <meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="theme-color" content="#131209">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23131209'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' fill='none' stroke='%23ff4f8f' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="mast">
-  <div class="wrap mast-row">
-    <div>
-      <h1>News Desk</h1>
-      <div class="meta"><span id="today">Loading…</span><span id="updated"></span><span id="status"></span>
-        <button class="lockbtn" id="lockBtn" hidden>Lock</button></div>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="band">
+  <div class="wrap top">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 21l6-6 4 4 8-9"/></svg>
+      <div>
+        <p class="title-1">News Desk</p>
+        <p class="caption-2 dim"><span id="today">Loading</span><span id="updated"></span></p>
+      </div>
     </div>
-    <label class="meta" for="arch">Briefing
-      <select id="arch" aria-label="Choose a briefing"></select>
-    </label>
+    <div class="top-r">
+      <span id="status"></span>
+      <label class="sel"><span class="vh">Choose a briefing</span><select id="arch"></select></label>
+      <button class="btn-ghost" id="lockBtn" hidden><i class="ph ph-lock-simple" aria-hidden="true"></i><span>Lock</span></button>
+    </div>
   </div>
+
+  <div class="hot" id="hotbar" hidden>
+    <div class="wrap hot-row">
+      <span class="hot-label caption-3">Hot today</span>
+      <button class="hot-btn" id="hotPause" aria-label="Pause moving headlines"><i class="ph ph-pause" aria-hidden="true"></i></button>
+      <div class="hot-view"><div class="hot-track" id="hot"></div></div>
+    </div>
+  </div>
+
+  <section class="wrap board" aria-label="Market board">
+    <div class="hero-q" id="hero"><div class="skel" style="height:220px"></div></div>
+    <div class="tiles" id="tiles"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  </section>
+  <div class="wrap strip" id="strip"></div>
 </header>
 
-<div class="hot" id="hotbar" hidden>
-  <div class="wrap hot-row">
-    <span class="hot-label">Hot today</span>
-    <div class="hot-view" id="hotView"><div class="hot-track" id="hot"></div></div>
-    <button class="hot-btn" id="hotPause" aria-label="Pause moving headlines" aria-pressed="false">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" rx="1" fill="currentColor"/></svg>
+<nav class="nav" aria-label="Sections">
+  <div class="navbar">
+    <div class="nav-links" id="navLinks"></div>
+    <button class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="menu">
+      <span id="navCurrent">Briefing</span>
+      <span class="burger" aria-hidden="true"><i></i><i></i></span>
+      <span class="vh">Open the section menu</span>
     </button>
+  </div>
+</nav>
+<div class="menu" id="menu" hidden>
+  <div class="menu-in">
+    <p class="caption-1 mute">Sections</p>
+    <ul id="menuLinks"></ul>
   </div>
 </div>
 
-<section class="board" aria-label="Market board">
-  <div class="wrap">
-    <div class="big" id="big"></div>
-    <div class="tick" id="tick"></div>
-  </div>
-</section>
-
-<main>
-  <article class="brief wrap" id="brief" aria-live="polite">
-    <p class="kicker">Loading the briefing…</p>
-  </article>
-
-  <div class="secbar">
-    <div class="wrap"><nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav></div>
-  </div>
-  <section class="wrap" id="section">
+<main id="main" tabindex="-1">
+  <section class="view wrap" id="v-brief" aria-live="polite">
+    <div class="skel" style="height:24px;width:40%"></div>
+    <div class="skel" style="height:80px;margin-top:16px;max-width:680px"></div>
+  </section>
+  <section class="view wrap" id="v-prices" hidden></section>
+  <section class="view wrap" id="v-news" hidden>
+    <div class="news-head">
+      <h1 class="heading-4" id="newsTitle">Markets</h1>
+      <p class="caption-2 mute" id="newsCount"></p>
+    </div>
     <div class="tools">
-      <input id="q" type="search" placeholder="Search all stories, e.g. RBI, gold, Adani, Fed" aria-label="Search stories">
-      <div class="seg" role="group" aria-label="Sort">
+      <label class="search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+        <input id="q" type="search" placeholder="Search all news, e.g. RBI, gold" aria-label="Search stories" autocomplete="off"></label>
+      <div class="seg" role="group" aria-label="Sort stories">
         <button id="sTop" aria-pressed="true">Top</button><button id="sNew" aria-pressed="false">Latest</button>
       </div>
     </div>
     <div class="filters" id="filters"></div>
-    <ul class="list" id="list"></ul>
+    <div class="news-grid">
+      <ol class="wire" id="list"></ol>
+      <aside class="reader" id="reader" aria-live="polite" aria-label="Selected story"></aside>
+    </div>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <p><b>How this page works.</b> Every hour it collects headlines from about 60 news feeds (Economic Times, Mint,
-      BusinessLine, RBI, SEBI, BBC, Al Jazeera, DW, WSJ, FT and others) and live market numbers. Twice a day,
-      before the market opens and after it closes, an AI (Google Gemini) reads those articles and writes the briefing.
-      It may only use facts from the linked stories, and every point shows its sources so you can check it.</p>
-    <p id="foot-stats"></p>
-    <p>Not investment advice. AI can still make mistakes; open the source before acting on anything.</p>
+<footer class="foot">
+  <div class="wrap foot-in">
+    <p class="body-6">News Desk updates every 30 minutes from about 60 news feeds and live market data from NSE,
+      Moneycontrol, Business Insider and CoinGecko. Google Gemini writes the briefing at about 7 AM and 4 PM India time,
+      using only the linked stories, so every point can be checked against its source.</p>
+    <p class="caption-2 mute" id="foot-stats"></p>
+    <p class="caption-2 mute">Not investment advice. AI can make mistakes, so open the source before acting on anything.</p>
   </div>
 </footer>
 
-<div class="lock" id="lock" hidden>
+<div class="lock" id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle" hidden>
   <form class="lock-box" id="lockForm">
-    <h2 class="serif">News Desk</h2>
-    <p>This page is private. Enter your password to read today's news.</p>
-    <label for="pw">Password</label>
+    <svg class="mark big" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 21l6-6 4 4 8-9"/></svg>
+    <h1 class="heading-5" id="lockTitle">News Desk</h1>
+    <p class="body-6 dim">Private page. Enter your password to read today's briefing.</p>
+    <label class="title-4" for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required>
-    <label class="rem"><input id="remember" type="checkbox" checked> Remember on this device</label>
-    <button type="submit" id="unlock">Unlock</button>
-    <p class="lock-err" id="lockErr" role="alert"></p>
+    <label class="rem body-6"><input id="remember" type="checkbox" checked> Remember on this device</label>
+    <button type="submit" class="btn" id="unlock">Unlock</button>
+    <p class="lock-err body-5" id="lockErr" role="alert"></p>
   </form>
 </div>
 
-<dialog id="sheet"><div class="sheet" id="sheet-body"></div></dialog>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheet" id="sheet-body"></div></dialog>
 <script src="app.js"></script>
 </body>
 </html>

@@ -74,14 +74,14 @@ def nse():
                    high=_num(row.get("high")), low=_num(row.get("low")), open=_num(row.get("open")),
                    week_pct=_pct(row.get("last"), row.get("oneWeekAgoVal")),
                    month_pct=_num(row.get("perChange30d")), year_pct=_num(row.get("perChange365d")),
-                   pe=_num(row.get("pe")))
+                   pe=_num(row.get("pe")),
+                   year_high=_num(row.get("yearHigh")), year_low=_num(row.get("yearLow")))
         if not q:
             continue
         if sym in NSE_INDICES:
             q["name"] = NSE_INDICES[sym]
             if sym == "NIFTY 50":
                 q["advances"], q["declines"] = _num(row.get("advances")), _num(row.get("declines"))
-                q["year_high"], q["year_low"] = _num(row.get("yearHigh")), _num(row.get("yearLow"))
             idx[sym] = q
         elif sym in NSE_SECTORS:
             q["name"] = NSE_SECTORS[sym]
