@@ -172,7 +172,7 @@ main { outline: none; }
 .linkish { color: var(--now); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .linkish:hover { text-decoration-thickness: 2px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--on); color: var(--on-ink);
-  font-size: 16px; line-height: 24px; font-weight: 600; transition: opacity 300ms var(--ease); }
+  font-size: 16px; line-height: 24px; font-weight: 600; text-decoration: none; transition: opacity 300ms var(--ease); }
 .btn:hover { opacity: .9; }
 .btn:active { transform: scale(.98); }
 .btn:disabled { opacity: .6; cursor: progress; }

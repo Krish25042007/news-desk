@@ -4,6 +4,10 @@ Setup (once): create a bot with @BotFather, save its token as the TELEGRAM_BOT_T
 your bot the 6 digit code shown under Alerts on your News Desk page. Only that chat ever gets messages.
 Send "stop" to the bot to pause, "start" to resume.
 
+Anyone can find a bot and message it, so linking is strict: only a short message that is exactly the code
+counts ("123456", "123 456" or "/start 123456" from the page's link), each chat gets 5 wrong tries, and the
+code changes every 24 hours until a chat is linked. After that every other chat is ignored.
+
 The link (chat id, code, what was already sent) is kept in state/telegram.json, encrypted with the site
 password like every other data file. The token is never printed.
 """
@@ -81,50 +85,90 @@ def _reply(chat_id, text):
         print("  Telegram reply failed:", e)
 
 
+CODE_HOURS = 24
+MAX_TRIES = 5
+
+
+def new_code(st, now_iso):
+    st.update(code=f"{secrets.randbelow(900000) + 100000}", code_at=now_iso, tries={})
+
+
+def code_expired(st, now_iso):
+    try:
+        return datetime.fromisoformat(now_iso) - datetime.fromisoformat(st["code_at"]) > timedelta(hours=CODE_HOURS)
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def is_code(text, code):
+    """Exactly the code, nothing more: long digit strings that merely contain it do not count."""
+    return bool(code) and len(text) <= 24 and re.sub(r"\D", "", text) == code
+
+
 def sync(st, now_iso):
     """Read new messages: link the chat that sends the code, handle stop and start. Returns what the page shows."""
     if not token():
         return {"status": "off"}
+    answered = set()
     try:
         if not st.get("bot"):
             st["bot"] = api("getMe").get("username")
-        if not st.get("chat_id") and not st.get("code"):
-            st["code"] = f"{secrets.randbelow(900000) + 100000}"
-        updates = api("getUpdates", offset=st.get("offset", 0), timeout=0, allowed_updates=["message"]) or []
+        if not st.get("chat_id") and (not st.get("code") or code_expired(st, now_iso)):
+            new_code(st, now_iso)
+        for _ in range(5):  # up to 500 messages a run, so a flood cannot bury the real code
+            updates = api("getUpdates", offset=st.get("offset", 0), limit=100, timeout=0, allowed_updates=["message"]) or []
+            for u in updates:
+                st["offset"] = u["update_id"] + 1
+                _handle(st, u.get("message") or {}, now_iso, answered)
+            if len(updates) < 100:
+                break
     except TelegramError as e:
         print("  Telegram:", e)
         return {"status": "error", "bot": st.get("bot"), "message": str(e).split(": ", 1)[-1][:80]}
-    answered = set()
-    for u in updates:
-        st["offset"] = u["update_id"] + 1
-        msg = u.get("message") or {}
-        chat = msg.get("chat") or {}
-        text = (msg.get("text") or "").strip()
-        cid = chat.get("id")
-        if chat.get("type") != "private" or not cid:
-            continue
-        if not st.get("chat_id"):
-            if st.get("code") and st["code"] in re.sub(r"\D", "", text):
-                st.update(chat_id=cid, linked_at=now_iso, paused=False)
-                st.pop("code", None)
-                print("  Telegram: chat linked")
-                _reply(cid, "<b>Linked to your News Desk.</b>\nYou will get the morning digest after the 7 AM briefing, "
-                            "and a message when Nifty, Bank Nifty, VIX, gold, crude or the rupee make a big move.\n\n"
-                            "Send <b>stop</b> to pause and <b>start</b> to turn it back on.")
-            elif cid not in answered:
-                answered.add(cid)
-                _reply(cid, "Send the 6 digit code shown under <b>Alerts</b> on your News Desk page to link this chat.")
-        elif cid == st["chat_id"]:
-            word = text.lower().lstrip("/")
-            if word in ("stop", "pause"):
-                st["paused"] = True
-                _reply(cid, "Paused. Send <b>start</b> to get the digest and alerts again.")
-            elif word in ("start", "resume"):
-                st["paused"] = False
-                _reply(cid, "On. The next digest comes after the 7 AM briefing.")
     if st.get("chat_id"):
         return {"status": "paused" if st.get("paused") else "linked", "bot": st.get("bot"), "since": st.get("linked_at")}
-    return {"status": "waiting", "bot": st.get("bot"), "code": st.get("code")}
+    return {"status": "waiting", "bot": st.get("bot"), "code": st.get("code"), "code_at": st.get("code_at")}
+
+
+def _handle(st, msg, now_iso, answered):
+    chat = msg.get("chat") or {}
+    text = (msg.get("text") or "").strip()
+    cid = chat.get("id")
+    if chat.get("type") != "private" or not cid:
+        return  # groups and channels are never served
+    if st.get("chat_id"):
+        if cid != st["chat_id"]:
+            return  # linked: everyone else is ignored, without a reply
+        word = text.lower().lstrip("/")
+        if word in ("stop", "pause"):
+            st["paused"] = True
+            _reply(cid, "Paused. Send <b>start</b> to get the digest and alerts again.")
+        elif word in ("start", "resume"):
+            st["paused"] = False
+            _reply(cid, "On. The next digest comes after the 7 AM briefing.")
+        return
+    tries = st.setdefault("tries", {})
+    key = str(cid)
+    if tries.get(key, 0) >= MAX_TRIES:
+        return
+    if is_code(text, st.get("code")):
+        st.update(chat_id=cid, linked_at=now_iso, paused=False)
+        for k in ("code", "code_at", "tries"):
+            st.pop(k, None)
+        print("  Telegram: chat linked")
+        _reply(cid, "<b>Linked to your News Desk.</b>\nYou will get the morning digest after the 7 AM briefing, "
+                    "and a message when Nifty, Bank Nifty, VIX, gold, crude or the rupee make a big move.\n\n"
+                    "Send <b>stop</b> to pause and <b>start</b> to turn it back on.")
+        return
+    if re.search(r"\d", text):  # a wrong guess; a plain hello is not counted
+        tries[key] = tries.get(key, 0) + 1
+        if tries[key] >= MAX_TRIES:
+            print("  Telegram: a chat used up its tries")
+            _reply(cid, "Too many wrong codes. Try again when a new code appears, within 24 hours.")
+            return
+    if cid not in answered:
+        answered.add(cid)
+        _reply(cid, "Send the 6 digit link code to connect this chat.")
 
 
 # ---------------------------------------------------------------- formatting

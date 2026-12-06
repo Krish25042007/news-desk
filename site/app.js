@@ -671,8 +671,10 @@ function renderAlerts() {
     <p class="body-3">Send <code>stop</code> to the bot to pause alerts, and <code>start</code> to resume.</p>`;
   else if (tg.status === "paused") status = `<p class="stat title-2"><i></i>Paused</p><p class="body-3">Send <code>start</code> to ${bot} to resume alerts and the morning digest.</p>${botLink}`;
   else if (tg.status === "waiting") status = `<p class="stat wait title-2"><i></i>Waiting for your message</p>
-    <p class="body-3">Send this code to ${bot} in Telegram:</p><p class="code">${esc(tg.code || "")}</p>
-    <p class="body-6 mute">The site reads new messages at each update, every 15 to 30 minutes, then links your chat and replies to confirm.</p>${botLink}`;
+    ${tg.bot && tg.code ? `<p><a class="btn" href="https://t.me/${encodeURIComponent(tg.bot)}?start=${encodeURIComponent(tg.code)}" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-tg"/></svg>Link in Telegram</a></p>
+    <p class="body-6 mute">Opens ${bot}. Tap Start and the code is sent for you.</p>` : ""}
+    <p class="body-3">Or send this code to ${bot} yourself:</p><p class="code">${esc(tg.code || "")}</p>
+    <p class="body-6 mute">The code works for 24 hours, then a new one appears here. The site reads new messages at each update, every 15 to 30 minutes, then links your chat and replies to confirm.</p>`;
   else if (tg.status === "error") status = `<p class="stat title-2"><i></i>Telegram did not answer at the last update</p>
     <p class="body-3">${tg.message ? `It said: ${esc(tg.message)}. ` : ""}If you made a new bot or changed its token, update the <code>TELEGRAM_BOT_TOKEN</code> secret on ${secret}.</p>`;
   else status = `<p class="stat title-2"><i></i>Not set up yet</p><ol class="stepsN body-3">
