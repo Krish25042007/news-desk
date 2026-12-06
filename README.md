@@ -28,6 +28,7 @@ The page is locked with a password. Everything it shows (news, prices, briefings
 code on GitHub, see only scrambled data. Search engines are told not to list it.
 
 - The password lives in one place: the `SITE_PASSWORD` secret on GitHub. It is never written in the code.
+  Spaces or line breaks before or after it are ignored, so a stray space when pasting does no harm.
 - Tick "Remember on this device" and you won't be asked again on that phone or computer.
   The **Lock** button next to the update time forgets it.
 - If `SITE_PASSWORD` is missing, nothing is published at all.

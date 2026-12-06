@@ -214,7 +214,7 @@ function setSection(id, push) {
 /* ---------------- private lock ---------------- */
 const PW_KEY = "newsdesk-pw";
 let PW = null;
-try { PW = localStorage.getItem(PW_KEY) || sessionStorage.getItem(PW_KEY); } catch (e) { PW = null; }
+try { PW = (localStorage.getItem(PW_KEY) || sessionStorage.getItem(PW_KEY) || "").trim() || null; } catch (e) { PW = null; }
 const keyCache = {};
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
@@ -249,7 +249,7 @@ function showLock(raw) {
     e.preventDefault();
     $("unlock").disabled = true;
     $("lockErr").textContent = "";
-    const pw = $("pw").value;
+    const pw = $("pw").value.trim();   // spaces before or after are ignored
     try {
       D = await unseal(raw, pw);
       PW = pw;

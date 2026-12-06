@@ -6,6 +6,7 @@ in your browser. Without the password the files are unreadable, even though the
 web address itself is public.
 
 The password comes from the SITE_PASSWORD environment variable (a GitHub secret).
+Spaces or line breaks before or after it are ignored, here and on the lock screen.
 If it is not set, files are written unencrypted (only for testing on your computer).
 """
 import base64
@@ -21,8 +22,17 @@ _keys = {}
 _run_salt = os.urandom(16)  # one salt per run, so the browser derives the key once per run
 
 
-def password():
+def _raw_password():
     return os.environ.get("SITE_PASSWORD", "")
+
+
+def password():
+    return _raw_password().strip()
+
+
+def has_stray_spaces():
+    """True when the secret was saved with spaces or line breaks around it."""
+    return _raw_password() != password()
 
 
 def _key(pw, salt):
@@ -46,13 +56,32 @@ def seal(obj):
     return {"locked": 1, "iter": ITERATIONS, "salt": b(_run_salt), "iv": b(iv), "data": b(data)}
 
 
+def _open(obj, pw):
+    d = lambda x: base64.b64decode(x)  # noqa: E731
+    key = _key(pw, d(obj["salt"])) if obj.get("iter") == ITERATIONS else \
+        PBKDF2HMAC(hashes.SHA256(), 32, d(obj["salt"]), obj["iter"]).derive(pw.encode())
+    return json.loads(AESGCM(key).decrypt(d(obj["iv"]), d(obj["data"]), None))
+
+
+def opens_with_password(obj):
+    """True if the file opens with the trimmed password the page uses."""
+    try:
+        _open(obj, password())
+        return True
+    except Exception:
+        return False
+
+
 def unseal(obj):
     if not is_locked(obj):
         return obj
     pw = password()
     if not pw:
         raise RuntimeError("Data is locked but SITE_PASSWORD is not set")
-    d = lambda x: base64.b64decode(x)  # noqa: E731
-    key = _key(pw, d(obj["salt"])) if obj.get("iter") == ITERATIONS else \
-        PBKDF2HMAC(hashes.SHA256(), 32, d(obj["salt"]), obj["iter"]).derive(pw.encode())
-    return json.loads(AESGCM(key).decrypt(d(obj["iv"]), d(obj["data"]), None))
+    try:
+        return _open(obj, pw)
+    except Exception:
+        if not has_stray_spaces():
+            raise
+        # saved by an older version that kept the stray spaces
+        return _open(obj, _raw_password())

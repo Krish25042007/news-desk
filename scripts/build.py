@@ -51,7 +51,8 @@ def save_json(path, obj):
 
 
 def lock_old_files():
-    """Encrypt any briefing that was saved before the password was set."""
+    """Encrypt briefings saved before the password was set, and re-lock ones saved
+    with spaces around the password."""
     if not lock.password():
         return
     for f in BRIEF_DIR.glob("*.json"):
@@ -62,6 +63,13 @@ def lock_old_files():
         if not lock.is_locked(raw):
             save_json(f, raw)
             print(f"  locked {f.name}")
+        elif lock.has_stray_spaces() and not lock.opens_with_password(raw):
+            # locked with the spaces around the secret: re-lock with the trimmed password
+            try:
+                save_json(f, lock.unseal(raw))
+                print(f"  re-locked {f.name} with the trimmed password")
+            except Exception:
+                pass  # locked with a different, older password: leave it
 
 
 HOT_CAPS = {"sports": 1, "entertainment": 1, "tech": 2, "india": 1, "startups": 2}
