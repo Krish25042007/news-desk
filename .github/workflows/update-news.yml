@@ -2,12 +2,14 @@ name: Update news
 
 on:
   schedule:
-    # Every 30 minutes: fresh headlines, prices and the hot-news ticker.
+    # Every 30 minutes: fresh headlines, prices, calendar, currencies and the hot-news ticker.
     # The run at 7:07 AM IST writes the morning briefing, the one at 4:07 PM IST the evening briefing.
     - cron: "7,37 * * * *"
+    # Two more runs an hour on weekdays from 8:52 AM to 4:22 PM IST, so market alerts come within about 15 minutes.
+    - cron: "22,52 3-10 * * 1-5"
   push:                      # rebuild straight away when the code changes
     branches: [main]
-    paths-ignore: ["site/data/briefings/**", "README.md"]
+    paths-ignore: ["site/data/briefings/**", "state/**", ".claude/**", "README.md"]
   workflow_dispatch:         # lets you press "Run workflow" on GitHub
     inputs:
       briefing:
@@ -75,19 +77,20 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}   # optional: morning digest and alerts
           REQUIRE_PASSWORD: "1"   # never publish unencrypted
         run: python -u scripts/build.py --briefing "${{ github.event.inputs.briefing || 'auto' }}"
 
-      - name: Save new briefings to the repository
+      - name: Save new briefings and the Telegram link to the repository
         if: steps.setup.outputs.ok == 'true'
         run: |
           git config user.name "news-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data/briefings
+          [ -d state ] && git add state
           if ! git diff --cached --quiet; then
             git commit -m "Briefing $(TZ=Asia/Kolkata date +'%Y-%m-%d %H:%M') IST"
-            git pull --rebase
-            git push
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
           fi
 
       - uses: actions/configure-pages@v6

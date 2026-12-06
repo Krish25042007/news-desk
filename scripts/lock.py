@@ -8,6 +8,10 @@ web address itself is public.
 The password comes from the SITE_PASSWORD environment variable (a GitHub secret).
 Spaces or line breaks before or after it are ignored, here and on the lock screen.
 If it is not set, files are written unencrypted (only for testing on your computer).
+
+One fixed salt for the whole site lets the browser keep the derived key (as a key it cannot read back
+out) instead of the password, so a phone stays unlocked without storing the password anywhere.
+600,000 PBKDF2 rounds is OWASP's current advice for PBKDF2-SHA256.
 """
 import base64
 import json
@@ -17,9 +21,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-ITERATIONS = 250_000
+ITERATIONS = 600_000
+SALT = base64.b64decode("Hm53K204w9n2hT+75xXlPQ==")  # public by design; it only stops ready made tables
 _keys = {}
-_run_salt = os.urandom(16)  # one salt per run, so the browser derives the key once per run
 
 
 def _raw_password():
@@ -51,16 +55,21 @@ def seal(obj):
     if not pw:
         return obj
     iv = os.urandom(12)
-    data = AESGCM(_key(pw, _run_salt)).encrypt(iv, json.dumps(obj, ensure_ascii=False).encode(), None)
+    data = AESGCM(_key(pw, SALT)).encrypt(iv, json.dumps(obj, ensure_ascii=False).encode(), None)
     b = lambda x: base64.b64encode(x).decode()  # noqa: E731
-    return {"locked": 1, "iter": ITERATIONS, "salt": b(_run_salt), "iv": b(iv), "data": b(data)}
+    return {"locked": 1, "iter": ITERATIONS, "salt": b(SALT), "iv": b(iv), "data": b(data)}
 
 
 def _open(obj, pw):
     d = lambda x: base64.b64decode(x)  # noqa: E731
-    key = _key(pw, d(obj["salt"])) if obj.get("iter") == ITERATIONS else \
-        PBKDF2HMAC(hashes.SHA256(), 32, d(obj["salt"]), obj["iter"]).derive(pw.encode())
+    salt, n = d(obj["salt"]), obj.get("iter")
+    key = _key(pw, salt) if n == ITERATIONS else PBKDF2HMAC(hashes.SHA256(), 32, salt, n).derive(pw.encode())
     return json.loads(AESGCM(key).decrypt(d(obj["iv"]), d(obj["data"]), None))
+
+
+def is_current(obj):
+    """Locked with today's salt and rounds (older files get re-locked by build.py)."""
+    return is_locked(obj) and obj.get("iter") == ITERATIONS and obj.get("salt") == base64.b64encode(SALT).decode()
 
 
 def opens_with_password(obj):

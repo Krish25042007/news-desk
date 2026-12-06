@@ -124,6 +124,9 @@ def brief_prompt(mode, ist, market_text, stories_text, previous_text, picks_spec
         "world": [{"region": "one of: United States, China, Russia & Ukraine, Europe, Middle East, Japan & Korea, "
                    "South Asia, Africa & Latin America, Global", "points": [{"text": "...", "ids": ["..."]}]}],
         "followups": [{"text": "how a story from PREVIOUS BRIEFING developed since", "ids": ["..."]}],
+        "calendar": [{"date": "YYYY-MM-DD", "time": "HH:MM in IST, or empty if no time is stated",
+                      "title": "short name of a scheduled Indian event, e.g. RBI policy decision, GST Council meeting",
+                      "ids": ["..."]}],
         "picks": picks_spec,
     }
     when = ("MORNING briefing, written before the Indian market opens at 9:15 AM. Focus: what happened since the "
@@ -134,7 +137,9 @@ def brief_prompt(mode, ist, market_text, stories_text, previous_text, picks_spec
     return f"""Briefing date: {day}, {ist.strftime('%I:%M %p')} IST. This is the {when}
 
 Counts: drivers 3-5, chains 3-5, watch 3-6, policy 2-5, corporate 3-6, commodities 2-4, world 5-8 regions with
-1-3 points each, followups 0-4 (empty list if none). "picks": the most important story ids per section, for
+1-3 points each, followups 0-4 (empty list if none), calendar 0-8: only future Indian events (RBI, SEBI,
+government, budget, GST Council, index changes, big company events) whose date is stated in a story; work
+out the full date from the story time; skip IPO dates and US Fed meetings, which come from other sources. "picks": the most important story ids per section, for
 detailed explainers; prefer stories with real substance over listicles and stock tips.
 
 Return JSON in exactly this shape:

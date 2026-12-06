@@ -8,11 +8,13 @@ Writes:
   site/data/latest.json                 everything the page shows
   site/data/briefings/<date>-am|pm.json the AI briefings (kept forever, small)
   site/data/briefings/index.json        list of briefings for the archive menu
+  state/telegram.json                   Telegram link and what was already sent (only with TELEGRAM_BOT_TOKEN)
 """
 import argparse
 import concurrent.futures as cf
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -22,10 +24,13 @@ import trafilatura
 
 sys.path.insert(0, str(Path(__file__).parent))
 import ai  # noqa: E402
+import calendar_events  # noqa: E402
 import feeds  # noqa: E402
+import fx  # noqa: E402
 import lock  # noqa: E402
 import markets  # noqa: E402
 import sources as S  # noqa: E402
+import telegram  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "site" / "data"
@@ -51,25 +56,49 @@ def save_json(path, obj):
 
 
 def lock_old_files():
-    """Encrypt briefings saved before the password was set, and re-lock ones saved
-    with spaces around the password."""
+    """Encrypt files saved before the password was set, and re-lock older ones with today's
+    salt and rounds (and the trimmed password), so the browser needs one key for everything."""
     if not lock.password():
         return
-    for f in BRIEF_DIR.glob("*.json"):
+    files = list(BRIEF_DIR.glob("*.json")) + list((ROOT / "state").glob("*.json"))
+    n = 0
+    for f in files:
         try:
             raw = json.loads(f.read_text())
         except json.JSONDecodeError:
             continue
         if not lock.is_locked(raw):
             save_json(f, raw)
-            print(f"  locked {f.name}")
-        elif lock.has_stray_spaces() and not lock.opens_with_password(raw):
-            # locked with the spaces around the secret: re-lock with the trimmed password
+            n += 1
+        elif not lock.is_current(raw):
             try:
                 save_json(f, lock.unseal(raw))
-                print(f"  re-locked {f.name} with the trimmed password")
-            except Exception:
-                pass  # locked with a different, older password: leave it
+                n += 1
+            except Exception:  # noqa: BLE001
+                print(f"  {f.name} is locked with a different password; left as it is")
+    if n:
+        print(f"  re-locked {n} older files with the current key")
+
+
+def site_url():
+    if os.environ.get("SITE_URL"):
+        return os.environ["SITE_URL"]
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner.lower()}.github.io/{name}/"
+    return ""
+
+
+def previous_latest(url):
+    """The data currently on the site, to fall back on when a source fails this run."""
+    if not url:
+        return {}
+    try:
+        return lock.unseal(requests.get(url + "data/latest.json", timeout=20).json()) or {}
+    except Exception as e:  # noqa: BLE001
+        print(f"  previous data unavailable: {e.__class__.__name__}")
+        return {}
 
 
 HOT_CAPS = {"sports": 1, "entertainment": 1, "tech": 2, "india": 1, "startups": 2}
@@ -246,6 +275,13 @@ def clean_brief(b, valid):
         if sec in SECTION_TITLES and isinstance(ids, list):
             picks[sec] = [i for i in ids if i in valid]
     clean["picks"] = picks
+    cal = []
+    for it in b.get("calendar") or []:
+        if isinstance(it, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it.get("date", ""))):
+            ids = [i for i in it.get("ids", []) if i in valid]
+            if ids:
+                cal.append({"date": it["date"], "time": str(it.get("time") or ""), "title": str(it.get("title", "")), "ids": ids})
+    clean["calendar"] = cal[:12]
     return clean
 
 
@@ -310,7 +346,7 @@ def make_briefing(mode, ist, m, by_section, prev):
     print(f"  {len(explainers)} explainers written")
 
     cited = set(explainers)
-    for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups"):
+    for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups", "calendar"):
         for p in brief[k]:
             cited.update(p["ids"])
     for w in brief["world"]:
@@ -340,8 +376,30 @@ def main():
     print("Data will be " + ("encrypted with the site password" if lock.password() else "UNENCRYPTED (no SITE_PASSWORD)"))
     lock_old_files()
 
+    url = site_url()
+    prev_site = previous_latest(url)
     m = markets.fetch_all()
     by_section, health, dropped = feeds.fetch_all(now)
+    usd_q = next((c for c in m.get("commodities", []) if c.get("name") == "USD/INR"), None)
+    try:
+        rates = fx.fetch_all(usd_q, ist.date())
+    except Exception as e:  # noqa: BLE001
+        print("Currencies failed:", e.__class__.__name__)
+        rates = []
+    if not rates:
+        rates = prev_site.get("fx") or []
+    try:
+        cal = calendar_events.fetch_all(ist.date())
+    except Exception as e:  # noqa: BLE001
+        print("Calendar failed:", e.__class__.__name__)
+        cal = []
+    # Forex Factory limits how often it can be asked: keep last run's global events if it said no
+    if not any(e["source"] == "Forex Factory" for e in cal):
+        kept = [e for e in prev_site.get("calendar") or [] if e.get("source") == "Forex Factory" and e["date"] >= ist.date().isoformat()]
+        if kept:
+            print(f"  kept {len(kept)} global events from the last run")
+            have = {(e["date"], e["title"]) for e in kept}
+            cal = [e for e in cal if (e["date"], e["title"]) not in have] + kept
 
     index = load_json(BRIEF_DIR / "index.json", [])
     mode = decide_mode(args.briefing, ist, index)
@@ -364,9 +422,16 @@ def main():
 
     # explainers from today's briefings (and the latest one) attach to stories
     explainers = {}
+    latest_brief = None
     for entry in reversed(index[:3]):
         b = load_json(BRIEF_DIR / entry["file"], {})
         explainers.update(b.get("explainers", {}))
+        latest_brief = b or latest_brief
+    if latest_brief:
+        cal += calendar_events.from_briefing((latest_brief.get("brief") or {}).get("calendar"), ist.date())
+    cal.sort(key=lambda e: (e["date"], e.get("time") or "99:99", e["kind"] != "holiday", e["title"]))
+
+    tg = telegram_run(now, ist, m, rates, cal, index, url)
     sections = []
     for s in S.SECTIONS:
         lst = []
@@ -385,11 +450,46 @@ def main():
         "latest_briefing": index[0]["file"] if index else None,
         "briefings": index[:60],
         "politics_hidden": dropped,
+        "fx": rates,
+        "calendar": cal,
+        "telegram": tg,
         "feeds": {"ok": sum(1 for h in health.values() if h["ok"]), "total": len(health),
                   "failed": [k for k, h in health.items() if not h["ok"]]},
     }
     save_json(DATA / "latest.json", latest)
     print(f"Wrote {DATA / 'latest.json'} ({(DATA / 'latest.json').stat().st_size // 1024} KB)")
+
+
+# ---------------------------------------------------------------- Telegram
+def telegram_run(now, ist, m, rates, cal, index, url):
+    """Link the chat, send the morning digest once a day, and alert on big moves."""
+    if not telegram.token():
+        return {"status": "off"}
+    print("Telegram:")
+    st = telegram.load()
+    before = telegram.snapshot(st)
+    info = telegram.sync(st, now.isoformat())
+    if info.get("status") == "linked":
+        try:
+            today = ist.date().isoformat()
+            morning = next((x for x in index if x["date"] == today and x["mode"] == "morning"), None)
+            due = st.get("digest_last") != today and (ist.hour, ist.minute) >= (7, 0) and ist.hour < 12
+            # wait for the AI briefing until 8:45, then send the numbers on their own
+            if due and (morning or (ist.hour, ist.minute) >= (8, 45)):
+                brief = load_json(BRIEF_DIR / morning["file"], None) if morning else None
+                telegram.send(st, telegram.digest_text(ist, brief, m, rates, cal, url))
+                st["digest_last"] = today
+                print("  sent the morning digest")
+            lines = telegram.alert_lines(st, m, rates, ist)
+            if lines:
+                quiet = ist.hour >= 22 or ist.hour < 7
+                telegram.send(st, telegram.alert_text(lines, ist, url), quiet=quiet)
+                print(f"  sent {len(lines)} alerts")
+        except telegram.TelegramError as e:
+            print("  Telegram send failed:", e)
+    if telegram.save(st, before):
+        print("  saved Telegram state")
+    return info
 
 
 if __name__ == "__main__":
