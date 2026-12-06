@@ -5,6 +5,9 @@ on:
     # Every 30 minutes: fresh headlines, prices and the hot-news ticker.
     # The run at 7:07 AM IST writes the morning briefing, the one at 4:07 PM IST the evening briefing.
     - cron: "7,37 * * * *"
+  push:                      # rebuild straight away when the code changes
+    branches: [main]
+    paths-ignore: ["site/data/briefings/**", "README.md"]
   workflow_dispatch:         # lets you press "Run workflow" on GitHub
     inputs:
       briefing:

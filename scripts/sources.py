@@ -90,7 +90,6 @@ FEEDS = [
     ("investing_commod", "Investing.com", "https://www.investing.com/rss/news_11.rss", "commodities"),
     # India (party politics is filtered out)
     ("et_india",     "Economic Times", "https://economictimes.indiatimes.com/news/india/rssfeeds/81582957.cms", "india"),
-    ("ie_india",     "Indian Express", "https://indianexpress.com/section/india/feed/", "india"),
     ("hindu_national", "The Hindu",    "https://www.thehindu.com/news/national/feeder/default.rss", "india"),
     ("mint_news",    "Mint",           "https://www.livemint.com/rss/news", "india"),
     # Tech and science
@@ -103,11 +102,9 @@ FEEDS = [
     ("sciencedaily", "ScienceDaily",   "https://www.sciencedaily.com/rss/top/science.xml", "tech"),
     # Sports
     ("cricinfo",     "ESPNcricinfo",   "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
-    ("ie_sports",    "Indian Express", "https://indianexpress.com/section/sports/feed/", "sports"),
     ("bbc_sport",    "BBC Sport",      "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
     ("et_sports",    "Economic Times", "https://economictimes.indiatimes.com/news/sports/rssfeeds/26407562.cms", "sports"),
     # Entertainment
-    ("ie_ent",       "Indian Express", "https://indianexpress.com/section/entertainment/feed/", "entertainment"),
     ("ht_ent",       "Hindustan Times", "https://www.hindustantimes.com/feeds/rss/entertainment/rssfeed.xml", "entertainment"),
     ("variety",      "Variety",        "https://variety.com/feed/", "entertainment"),
 ]
