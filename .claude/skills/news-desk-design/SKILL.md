@@ -12,29 +12,36 @@ like a template.
 
 ## The idea
 
-**The page follows the reader's trading day in IST.** Everything is arranged around where the day is now.
+**One page you can read in a minute, then tap into what interests you.** On 2026-12-06 the reader said the
+page was too complex and asked for a single summary page: they skim it, tap a headline, and read that story
+on the news page. Simplicity wins over everything below.
 
-- **Session rail (the one memorable element).** A 24 hour IST strip at the top. It shows the Asia, India,
-  Europe and US sessions as bands, a magenta dot for now, and pins for today's timed events (RBI, Fed, US
-  CPI, results). Spend the page's boldness here and keep everything else quiet.
-- **Modes.** The lead changes with the clock: before the bell (GIFT Nifty, Wall Street, crude, rupee),
-  market open (Nifty, Bank Nifty, VIX, breadth), after the close (close, FII and DII flows, sectors),
-  weekend or holiday (the week's change and the week ahead).
-- **Desk note.** Two or three sentences built in the browser from the numbers, never by the AI, saying what
-  matters right now. Cause and effect words like "usually" or "could" when a link is standard economics.
-- **The reader's own order.** Sections follow how the reader described their day: last session, what to
-  expect today, sentiment and flows, companies, government with RBI and SEBI, world and bullion,
-  currencies, the calendar.
+- **Status line, not a timeline.** The 24 hour session rail and the big mode heading were removed at the
+  reader's request. A small line says where the IST trading day is (Before the bell, Market open, After the
+  close, Weekend, Market holiday) with a countdown. Do not bring the rail back unless the reader asks.
+- **Fixed numbers row.** The same eight figures every time, so the eye knows where to look: Nifty 50,
+  Sensex, Bank Nifty, India VIX, GIFT Nifty, gold, Brent crude, USD/INR.
+- **Headlines lead to stories.** Every headline on Today is a button that opens that exact story on the
+  news page (expanded on phones, in the reader pane on wide screens). Back returns to the same scroll spot.
+- **The full briefing stays as it is.** The reader explicitly asked to keep the long AI briefing unchanged,
+  in their own order: last session, what to expect, cause and effect, sentiment and flows, companies,
+  government with RBI and SEBI, world and bullion, currencies, coming up.
 
 ## Page map
 
 - **Header:** logo, update time, Lock. A bell links to Alerts on phones.
-- **The day:** mode heading (the only gradient), the countdown line, the session rail, today's timed events.
-- **Nav:** Today, Calendar, Rupee, Prices, News, Alerts. A floating bar on wide screens, a bottom tab bar
+- **The day:** one status line: mode name with a dot (magenta while the market is open) and the countdown.
+- **Nav:** Today, News, Calendar, Rupee, Prices, Alerts. A floating bar on wide screens, a bottom tab bar
   under 1024 px (Alerts moves to the header bell there).
-- **Today:** six lead figures that change with the mode, the desk note, then the briefing in side headed
-  parts: last session, what to expect, cause and effect, sentiment and flows, companies, government with
-  RBI and SEBI, world and bullion, the rupee, coming up. The briefing picker sits in the briefing header.
+- **Today, top to bottom:**
+  1. The numbers row (eight fixed figures).
+  2. The summary: "This morning" or "How the day went", the briefing headline and its summary, and a
+     "Read the full briefing" link that jumps down the page. Beside it on wide screens: Coming up, the next
+     three big events, with a link to the calendar.
+  3. Headlines by topic: Markets, Economy, Companies, Startups, World, Global economy, Commodities, Tech.
+     Three headlines each, no story repeated, a More link to the section. Sports, Entertainment and India
+     general news are on the news page only.
+  4. The full briefing, unchanged, with the briefing picker in its header.
 - **Calendar:** grouped by week and day, filters, SME IPOs hidden unless asked.
 - **Rupee:** rupees per unit, coloured from the rupee's side (red means the rupee lost ground).
 - **Alerts:** Telegram status, pairing code and setup steps. Pairing codes exist only inside the encrypted data.
@@ -42,7 +49,7 @@ like a template.
 
 ## Tokens
 
-Colour comes from Indian banknotes: the lavender of the ₹100 note for the rail band, the magenta of the
+Colour comes from Indian banknotes: the lavender of the ₹100 note for raised bands, the magenta of the
 ₹2000 note for "now" and focus. Green and red only for moves.
 
 | Role | Light | Dark |
@@ -60,12 +67,12 @@ Colour comes from Indian banknotes: the lavender of the ₹100 note for the rail
 Dark backgrounds use only the approved set (#000000, #181818, #1F1F1F, #272727, #313131, #131209).
 
 **Type.** Poppins (drawn in Ahmedabad by Indian Type Foundry) for all words and for standalone figures.
-Geist Mono only where figures sit in columns or on the rail clock, because Poppins has no tabular digits.
+Geist Mono only where figures sit in columns (the numbers row, tables, event times), because Poppins has no tabular digits.
 Both are self hosted in site/fonts. Sizes and weights come from the named text styles (heading-N,
 title-N, body-N, caption-N) on the Tailwind type scale. No italics, nothing above semibold.
 
 **Space and shape.** Spacing tokens 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96. Tailwind radii, with the
-nested radius formula. Radius follows hierarchy: the rail and sheets are rounded, lists and tables are not
+nested radius formula. Radius follows hierarchy: sheets, menus and buttons are rounded, lists and tables are not
 boxed at all.
 
 ## Where the skills disagree, and what wins here
@@ -76,11 +83,11 @@ ux-copy and accessibility-review.
 
 | Topic | Conflict | Decision for News Desk |
 |---|---|---|
-| Scroll reveals | landing-page-design and redesign describe section reveals; frontend-design calls fade and slide on every section a generated look | The reader said the page looked generated, so their words win. One orchestrated moment only: the rail bands draw in and the now dot settles on load. Motion that answers an action (menu, sheet, expand) stays. Every motion uses cubic-bezier(.22,1,.36,1), 500ms for movement, 300ms for colour |
-| Hero heading gradient | landing-page-design B5 asks for it; frontend-design warns about decorative accents | Keep B5 exactly as written, on the mode heading only (#000→#666 light, #FFF→#9B9B9B dark). Nothing else gets a gradient |
+| Scroll reveals | landing-page-design and redesign describe section reveals; frontend-design calls fade and slide on every section a generated look | The reader said the page looked generated, so their words win. No load animation on the summary page. Motion that answers an action (menu, sheet, expand) stays. Every motion uses cubic-bezier(.22,1,.36,1), 500ms for movement, 300ms for colour |
+| Hero heading gradient | landing-page-design B5 asks for it; frontend-design warns about decorative accents | The reader asked for a plain summary page, so there is no hero heading and no gradient anywhere |
 | Cards | landing pages often use cards; frontend-design and redesign call the uniform card kit generic | No card grids. A surface is raised only when it is above the page (sheet, menu, reader pane). Lists, tables and figures sit on the paper with spacing and rules |
 | Dark board | the first redesign used a dark band inside a light page | Not allowed (redesign: random dark section). One background tone per theme |
-| Monospace | frontend-design lists mono for small labels as a tell; landing-page-design allows Geist Mono for numeric UI | Mono only for figure columns and the rail clock, never for labels |
+| Monospace | frontend-design lists mono for small labels as a tell; landing-page-design allows Geist Mono for numeric UI | Mono only for figure columns, never for labels |
 | Landing page structure | landing-page-design part A (offer, CTA, FAQ, tagline reveal) | Does not apply: this is a private reading tool, not a landing page. Part B rules apply |
 | Numbered markers | redesign likes structure, frontend-design allows numbers only for sequences | Only the calendar timeline is a sequence. No 01 / 02 section numbers |
 | Badges | "New" pills are generic | Plain words in the accent colour, no pill |
@@ -104,5 +111,5 @@ ux-copy and accessibility-review.
    site/data/briefings, which is tracked.
 2. Screenshot at 390, 720 and 1440 px wide, light and dark, with reduced motion on for full page shots.
 3. No sideways scroll, no console errors, no empty section without words.
-4. axe scan with zero violations; keyboard path from the skip link through the rail, nav and lists.
+4. axe scan with zero violations; keyboard path from the skip link through the nav, headlines and lists; a headline tap must open that story.
 5. Look at each screenshot and ask whether it could be any other news site. If yes, fix that part.

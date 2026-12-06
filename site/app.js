@@ -27,12 +27,6 @@ function istNow(date = new Date()) {
   const p = parts(date, TZ);
   return { iso: `${p.year}-${p.month}-${p.day}`, min: (+p.hour % 24) * 60 + +p.minute, date };
 }
-const offset = (zone, date) => {
-  const p = parts(date, zone);
-  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - date.getTime()) / 60000);
-};
-// minute of the India day at which a local exchange time falls today (handles summer time abroad)
-const toIST = (zone, h, m, date) => (((h * 60 + m - offset(zone, date) + 330) % 1440) + 1440) % 1440;
 const noon = (iso) => new Date(`${iso}T12:00:00+05:30`);
 const addDays = (iso, n) => { const d = noon(iso); d.setUTCDate(d.getUTCDate() + n); return istNow(d).iso; };
 const weekday = (iso) => noon(iso).getUTCDay();
@@ -66,7 +60,7 @@ let D = null;            // latest.json
 let B = null;            // briefing on screen
 let briefFile = null;
 const lookup = {};
-const S = { view: "today", sec: "markets", q: "", sort: "top", country: "", sel: null, cal: "all", sme: false };
+const S = { view: "today", sec: "markets", q: "", sort: "top", country: "", sel: null, open: null, todayY: null, cal: "all", sme: false };
 const wide = matchMedia("(min-width: 1100px)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const M = () => (D && D.markets) || {};
@@ -105,75 +99,15 @@ function modeAt(t = istNow()) {
   return { key: "after", title: "After the close", sub: `The market closed at 3:30 pm. Next session ${nxTxt} at 9:15 am.` };
 }
 
-function sessions(t) {
-  const d = t.date;
-  const seg = (a, b) => (b > a ? [[a, b]] : [[a, 1440], [0, b]]);
-  return [
-    { id: "gift", sh: "GIFT", lg: "GIFT Nifty", zone: TZ, segs: [[390, 940], [995, 1440], [0, 165]] },
-    { id: "asia", sh: "Asia", lg: "Tokyo, Hong Kong, Shanghai", zone: "Asia/Tokyo", segs: seg(toIST("Asia/Tokyo", 9, 0, d), toIST("Asia/Hong_Kong", 16, 0, d)) },
-    { id: "india", sh: "India", lg: "India, 9:15 am to 3:30 pm", zone: TZ, segs: [[OPEN, CLOSE]] },
-    { id: "europe", sh: "Europe", lg: "London, Frankfurt, Paris", zone: "Europe/London", segs: seg(toIST("Europe/London", 8, 0, d), toIST("Europe/London", 16, 30, d)) },
-    { id: "us", sh: "US", lg: "New York", zone: "America/New_York", segs: seg(toIST("America/New_York", 9, 30, d), toIST("America/New_York", 16, 0, d)) },
-  ];
-}
-function isOn(s, t, hol) {
-  if (!s.segs.some(([a, b]) => t.min >= a && t.min < b)) return false;
-  if (s.id === "india") return trading(t.iso, hol);
-  if (s.id === "gift") return weekday(t.min < 165 ? addDays(t.iso, -1) : t.iso) % 6 !== 0;
-  const wd = parts(t.date, s.zone).weekday;
-  return wd !== "Sat" && wd !== "Sun";
-}
-function timedToday(t) {
-  const groups = [];
-  for (const e of cal()) {
-    if (e.date !== t.iso || !e.time || e.impact !== "high") continue;
-    const min = toMin(e.time);
-    const g = groups.find((x) => x.min === min && x.region === e.region);
-    if (g) g.n++; else groups.push({ min, region: e.region, title: e.title, n: 1 });
-  }
-  return groups.sort((a, b) => a.min - b.min);
-}
-function nextBig(t = istNow()) {
-  return cal().find((e) => e.impact === "high" && ["central bank", "macro", "holiday"].includes(e.kind)
-    && (e.date > t.iso || (e.date === t.iso && e.time && toMin(e.time) > t.min)));
-}
-
 let lastMode = null;
-function renderDay(draw) {
-  const t = istNow(), hol = holidays(), mode = modeAt(t);
+function renderDay() {
+  const t = istNow(), mode = modeAt(t);
   $("mode").textContent = mode.title;
   let sub = mode.sub;
   const st = parseTrade((M().status || {}).trade_date);
   if (mode.key === "open" && st && st.iso === t.iso && st.min != null) sub += ` Prices as of ${ampm(st.min)}.`;
   $("modeSub").textContent = sub;
-
-  const P = (m) => `${(m / 14.4).toFixed(3)}%`;
-  const open = [];
-  const rows = sessions(t).map((s, r) => {
-    const on = isOn(s, t, hol);
-    if (on) open.push(s.lg.replace(/, 9:15.*/, ""));
-    const pre = s.id === "india" ? `<span class="bd pre" style="left:${P(PRE)};width:${P(OPEN - PRE)};--r:${r}"></span>` : "";
-    return `<div class="rrow">${pre}${s.segs.map(([a, b], i) => `<span class="bd${on && t.min >= a && t.min < b ? " on" : ""}" style="left:${P(a)};width:${P(b - a)};--r:${r}">${i === 0
-      ? `<span class="sh">${esc(s.sh)}</span><span class="lg">${esc(s.lg)}</span>` : ""}</span>`).join("")}</div>`;
-  }).join("");
-  const grid = [0, 180, 360, 540, 720, 900, 1080, 1260, 1440].map((m) => `<i class="gl" style="left:${P(m)}"></i>`).join("");
-  const axis = [0, 180, 360, 540, 720, 900, 1080, 1260, 1440].map((m, i) => `<span style="left:${P(m)}"${i % 2 ? ' class="odd"' : ""}>${m === 1440 ? "12 am" : ampm(m).replace(":00", "")}</span>`).join("");
-  const today = timedToday(t);
-  const pins = today.map((g) => `<i class="pin" style="left:${P(g.min)}"></i>`).join("");
-  $("rail").innerHTML = `<div class="rpins">${pins}</div><div class="rail-rows">${grid}${rows}</div><div class="raxis">${axis}</div>
-    <div class="now${t.min > 1230 ? " flip" : ""}" style="left:${P(t.min)}"><b>${ampm(t.min)}</b></div>`;
-  $("rail").setAttribute("aria-label", `Trading sessions in India time. It is ${ampm(t.min)}. ${open.length ? `Open now: ${open.join(", ")}.` : "No major market is open now."} India trades 9:15 am to 3:30 pm.`);
-  if (draw && !calm.matches) {
-    $("rail").classList.remove("draw");
-    void $("rail").offsetWidth;
-    $("rail").classList.add("draw");
-  }
-  if (today.length) {
-    $("pins").innerHTML = today.slice(0, 5).map((g) => `<li${g.min < t.min ? ' class="mute"' : ""}><b>${ampm(g.min)}</b><span>${esc(g.title)}${g.n > 1 ? ` and ${g.n - 1} more` : ""}</span></li>`).join("");
-  } else {
-    const nx = D && nextBig(t);
-    $("pins").innerHTML = nx ? `<li>Next big event: <span>${esc(nx.title)}</span> <b>${esc(when(nx))}</b></li>` : "";
-  }
+  $("day").dataset.mode = mode.key;
   const changed = lastMode && lastMode !== mode.key;
   lastMode = mode.key;
   return changed;
@@ -195,7 +129,6 @@ function fromHigh(q) {
   return d < 0.5 ? "At its 52 week high" : `${nf(d, 1)}% below its 52 week high`;
 }
 const dbar = (v, mx) => `<div class="dbar" aria-hidden="true"><span class="${v >= 0 ? "p" : "n"}" style="width:calc(${((Math.abs(v || 0) / mx) * 50).toFixed(1)}% - 1px)"></span></div>`;
-const chgTxt = (q) => !q ? "" : ok(q.change) ? `${sign(q.change)} (${pctTxt(q.pct)})` : pctTxt(q.pct);
 const flowWho = (f) => f.who === "DII" ? "Domestic funds" : "Foreign investors";
 
 function chips(ids) {
@@ -239,116 +172,42 @@ function evRow(e, showDay) {
 }
 const evList = (evs, showDay, compact) => `<ul class="evs${compact ? " compact" : ""}">${evs.map((e) => evRow(e, showDay)).join("")}</ul>`;
 
-/* ---------------- today: lead figures ---------------- */
-const fig = (label, value, chg, cls, note) => `<div class="fig"><dt class="title-5">${esc(label)}</dt><dd class="v heading-5">${value}</dd>
-  <dd class="c body-5 ${cls || "flat"}">${chg || "&nbsp;"}</dd>${note ? `<dd class="n caption-5">${note}</dd>` : ""}</div>`;
-const missing = (label) => fig(label, "–", "Not available now", "flat");
-const liveNote = (q, closed) => !q ? "" : /open/i.test(q.state || "") && !/close/i.test(q.state || "") ? "Trading now" : closed;
-const fIndex = (label, q, note) => !q || !ok(q.price) ? missing(label) : fig(label, nf(q.price), chgTxt(q), dir(q.pct), esc(note || ""));
-function fCom(label, q, unit) {
-  if (!q || !ok(q.price)) return missing(label);
-  return fig(label, `$${nf(q.price, q.price >= 1000 ? 0 : 2)}`, chgTxt(q), dir(q.pct), unit);
+/* ---------------- today: the one page summary ---------------- */
+function numCell(label, q, { money = "", d = 2, rupee = false } = {}) {
+  if (!q || !ok(q.price)) return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">–</dd><dd class="c flat">Not available</dd></div>`;
+  const cls = rupee ? dir(-(q.pct || 0)) : dir(q.pct);
+  return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">${money}${nf(q.price, d)}</dd><dd class="c ${cls}">${pctTxt(q.pct)}</dd></div>`;
 }
-function fRupee() {
-  const r = usd();
-  if (!r || !ok(r.price)) return missing("Rupee per dollar");
-  const w = (v) => v > 0 ? "weaker" : v < 0 ? "stronger" : "flat";
-  return fig("Rupee per dollar", `₹${nf(r.price)}`, ok(r.pct) ? `${nf(Math.abs(r.pct))}% ${w(r.pct)} today` : "", dir(-(r.pct || 0)),
-    ok(r.week_pct) ? `${nf(Math.abs(r.week_pct))}% ${w(r.week_pct)} this week` : "");
+function numbersRow() {
+  const big = (q) => (q && q.price >= 1000 ? 0 : 2);
+  return `<dl class="nums" aria-label="Key prices">${[
+    numCell("Nifty 50", idx("NIFTY 50")), numCell("Sensex", idx("SENSEX")), numCell("Bank Nifty", idx("NIFTY BANK")),
+    numCell("India VIX", idx("INDIA VIX")), numCell("GIFT Nifty", glob("GIFT Nifty")),
+    numCell("Gold", com("Gold"), { money: "$", d: big(com("Gold")) }), numCell("Brent crude", com("Brent crude"), { money: "$" }),
+    numCell("USD/INR", usd(), { money: "₹", rupee: true })].join("")}</dl>`;
 }
-function fFlow(who) {
-  const f = flow(who);
-  const label = who === "DII" ? "Domestic funds" : "Foreign investors";
-  if (!f || !ok(f.net)) return missing(label);
-  const d = parseTrade(f.date);
-  return fig(label, `${f.net >= 0 ? "+" : "−"}₹${nf(Math.abs(f.net), 0)} cr`, f.net >= 0 ? "Net buyers" : "Net sellers", dir(f.net), d ? `Cash market, ${esc(dayTxt(d.iso))}` : "Cash market");
+const TOPICS = ["markets", "economy", "companies", "startups", "world", "global", "commodities", "tech"];
+function topicBlocks() {
+  const used = new Set();
+  const blocks = TOPICS.map((id) => D.sections.find((x) => x.id === id)).filter(Boolean).map((sec) => {
+    const top = sec.stories.slice().sort((a, b) => b.score - a.score).filter((st) => !used.has(st.id)).slice(0, 3);
+    top.forEach((st) => used.add(st.id));
+    const items = top.length ? `<ul class="heads">${top.map((st) => `<li><button type="button" class="head" data-open="${esc(st.id)}" data-in="${esc(sec.id)}">
+        <span class="h-t">${esc(st.title)}</span><span class="h-m caption-5">${esc(st.source)}, ${esc(shortAgo(st.published))}${st.sources.length > 1 ? `, ${st.sources.length} sources` : ""}</span></button></li>`).join("")}</ul>`
+      : `<p class="body-6 mute">No new stories here at the last update.</p>`;
+    return `<section class="topic" aria-labelledby="t-${esc(sec.id)}"><div class="topic-h"><h3 class="title-1" id="t-${esc(sec.id)}">${esc(sec.title)}</h3>
+      <a class="linkish body-5" href="#news/${esc(sec.id)}">More<span class="vh"> ${esc(sec.title)} news</span></a></div>${items}</section>`;
+  });
+  return `<section class="topics" aria-labelledby="topicsTitle"><h2 class="heading-5" id="topicsTitle">Headlines by topic</h2>
+    <p class="body-6 mute">Tap a headline to read it on the news page.</p><div class="tgrid">${blocks.join("")}</div></section>`;
 }
-function fBreadth() {
-  const n = idx("NIFTY 50");
-  if (!n || !ok(n.advances) || !ok(n.declines)) return missing("Nifty breadth");
-  return fig("Nifty breadth", `${n.advances} of ${n.advances + n.declines}`, "stocks rose", dir(n.advances - n.declines), `${n.declines} fell`);
-}
-function fSectors() {
-  const secs = sortedSectors();
-  if (!secs.length) return missing("Sectors");
-  const top = secs[0], bot = secs[secs.length - 1];
-  return fig("Strongest sector", esc(top.name), pctTxt(top.pct), dir(top.pct), `Weakest: ${esc(bot.name)} ${pctTxt(bot.pct)}`);
-}
-function fVix() {
-  const v = idx("INDIA VIX");
-  if (!v || !ok(v.price)) return missing("India VIX");
-  const mood = v.price < 13 ? "calm" : v.price < 20 ? "normal" : v.price < 25 ? "nervous" : "fearful";
-  return fig("India VIX", nf(v.price), chgTxt(v), "flat", `Fear gauge, ${mood}`);
-}
-function fWeek(label, q) {
-  if (!q || !ok(q.price)) return missing(label);
-  const ls = lastSession();
-  return fig(label, nf(q.price), ok(q.week_pct) ? `${pctTxt(q.week_pct)} this week` : chgTxt(q), dir(ok(q.week_pct) ? q.week_pct : q.pct),
-    ok(q.pct) ? `${pctTxt(q.pct)} on ${esc(ls ? dayTxt(ls, { weekday: "long" }) : "the last day")}` : "");
-}
-function leadFigs(k) {
-  const n = idx("NIFTY 50");
-  if (k === "before" || k === "auction") return [
-    fIndex("GIFT Nifty", glob("GIFT Nifty"), liveNote(glob("GIFT Nifty"), "Last trade")),
-    fIndex("S&P 500", glob("S&P 500"), liveNote(glob("S&P 500"), "New York close")),
-    fIndex("Nasdaq", glob("Nasdaq"), liveNote(glob("Nasdaq"), "New York close")),
-    fIndex("Nikkei 225", glob("Nikkei 225"), liveNote(glob("Nikkei 225"), "Tokyo close")),
-    fCom("Brent crude", com("Brent crude"), "Per barrel"), fRupee()];
-  if (k === "open") return [fIndex("Nifty 50", n, fromHigh(n)), fIndex("Sensex", idx("SENSEX")), fIndex("Bank Nifty", idx("NIFTY BANK"), fromHigh(idx("NIFTY BANK"))), fVix(), fBreadth(), fRupee()];
-  if (k === "after") return [fIndex("Nifty 50", n, fromHigh(n)), fFlow("FII"), fFlow("DII"), fBreadth(), fSectors(), fRupee()];
-  return [fWeek("Nifty 50", n), fWeek("Sensex", idx("SENSEX")), fFlow("FII"), fCom("Gold", com("Gold"), "Per ounce, international"), fCom("Brent crude", com("Brent crude"), "Per barrel"), fRupee()];
-}
-
-/* ---------------- today: the desk note, written from the numbers ---------------- */
-function deskNote(k, t = istNow()) {
-  const out = [];
-  const n = idx("NIFTY 50");
-  const abs = (v) => nf(Math.abs(v));
-  const breadth = (q, up) => {
-    if (!q || !ok(q.advances) || !ok(q.declines)) return "";
-    const a = q.advances, all = q.advances + q.declines;
-    const agree = (q.pct >= 0) === (a >= all / 2);
-    return agree ? `, with ${a} of ${all} Nifty stocks ${up ? "up" : "higher"}` : `, though only ${a} of ${all} Nifty stocks rose`;
-  };
-  if (k === "before" || k === "auction" || k === "weekend" || k === "holiday") {
-    if ((k === "weekend" || k === "holiday") && n && ok(n.week_pct)) out.push(`The Nifty ended the week ${n.week_pct >= 0 ? "up" : "down"} ${abs(n.week_pct)}% at ${nf(n.price)}.`);
-    const sp = glob("S&P 500"), nq = glob("Nasdaq");
-    if (sp && nq && ok(sp.pct) && ok(nq.pct)) {
-      let day = "in its last session";
-      if (sp.updated) {
-        const ny = parts(new Date(sp.updated), "America/New_York");
-        const nyIso = `${ny.year}-${ny.month}-${ny.day}`;
-        day = (k === "before" || k === "auction") && nyIso === addDays(t.iso, -1) ? "overnight" : `on ${istFmt(noon(nyIso), { weekday: "long" })}`;
-      }
-      if (sp.pct * nq.pct > 0) out.push(`Wall Street ${sp.pct > 0 ? "rose" : "fell"} ${day}: the Nasdaq ${sp.pct > 0 ? "gained" : "lost"} ${abs(nq.pct)}% and the S&P 500 ${abs(sp.pct)}%.`);
-      else out.push(`Wall Street was mixed ${day}, with the S&P 500 at ${pctTxt(sp.pct)} and the Nasdaq at ${pctTxt(nq.pct)}.`);
-    }
-    const g = glob("GIFT Nifty");
-    if (g && ok(g.pct) && (k === "before" || k === "auction")) {
-      const a = Math.abs(g.pct);
-      const start = a < 0.25 ? "a flat start" : a < 0.75 ? `a slightly ${g.pct > 0 ? "higher" : "lower"} start` : `a ${g.pct > 0 ? "higher" : "lower"} start`;
-      out.push(`GIFT Nifty is ${abs(g.pct)}% ${g.pct >= 0 ? "higher" : "lower"}, which points to ${start} for the Nifty.`);
-    }
-  } else if (k === "open") {
-    if (n && ok(n.pct)) out.push(`The Nifty is ${n.pct >= 0 ? "up" : "down"} ${abs(n.pct)}% at ${nf(n.price)}${breadth(n, true)}.`);
-    const v = idx("INDIA VIX");
-    if (v && ok(v.pct) && v.pct >= 5) out.push(`India VIX is up ${abs(v.pct)}% at ${nf(v.price)}, so traders are paying more for protection.`);
-    else if (v && ok(v.price) && v.price >= 20) out.push(`India VIX is at ${nf(v.price)}, a nervous level.`);
-  } else {
-    if (n && ok(n.pct)) out.push(`The Nifty closed ${n.pct >= 0 ? "up" : "down"} ${abs(n.pct)}% at ${nf(n.price)}${breadth(n, false)}.`);
-    const fii = flow("FII"), dii = flow("DII");
-    if (fii && dii && ok(fii.net) && ok(dii.net)) out.push(`Foreign investors were net ${fii.net >= 0 ? "buyers" : "sellers"} of ₹${nf(Math.abs(fii.net), 0)} crore and domestic funds net ${dii.net >= 0 ? "buyers" : "sellers"} of ₹${nf(Math.abs(dii.net), 0)} crore.`);
-  }
-  if (k === "open" || k === "after") {
-    const secs = sortedSectors();
-    if (secs.length > 1 && secs[0].pct !== secs[secs.length - 1].pct) out.push(`${esc(secs[0].name)} led at ${pctTxt(secs[0].pct)} and ${esc(secs[secs.length - 1].name)} lagged at ${pctTxt(secs[secs.length - 1].pct)}.`);
-  }
-  const br = com("Brent crude");
-  if (br && ok(br.pct) && Math.abs(br.pct) >= 1) out.push(`Brent ${br.pct > 0 ? "rose" : "fell"} ${abs(br.pct)}% to $${nf(br.price)} a barrel, which usually ${br.pct > 0 ? "adds to India's import bill and weighs on the rupee" : "eases India's import bill and helps the rupee"}.`);
-  const keep = out.slice(0, 3);
-  const nx = nextBig(t);
-  if (nx) keep.push(`Next big event: <b>${esc(nx.title)}</b>, ${esc(when(nx))}.`);
-  return keep.join(" ");
+function nextUp() {
+  const t = istNow();
+  const evs = cal().filter((e) => (e.date > t.iso || (e.date === t.iso && (!e.time || toMin(e.time) >= t.min)))
+    && (e.kind === "news" || (e.impact === "high" && e.kind !== "ipo"))).slice(0, 3);
+  return `<aside class="next" aria-labelledby="nextTitle"><h2 class="title-1" id="nextTitle">Coming up</h2>
+    ${evs.length ? evList(evs, true, true) : `<p class="body-6 mute">No big event in the next few days.</p>`}
+    <p class="more"><a class="linkish body-5" href="#calendar">Full calendar</a></p></aside>`;
 }
 
 /* ---------------- today: the briefing in the reader's order ---------------- */
@@ -446,15 +305,20 @@ function byline(b) {
 function renderToday() {
   const k = modeAt().key;
   const x = B && B.brief;
-  const note = deskNote(k);
-  let h = `<dl class="figs">${leadFigs(k).join("")}</dl>${note ? `<p class="note">${note}</p>` : ""}`;
+  let h = numbersRow();
   if (B && D.latest_briefing && briefFile !== D.latest_briefing) {
     h += `<div class="old"><p class="body-6">You are reading an older briefing, from ${esc(istFmt(B.generated_at, LONG))}.</p><button type="button" class="btn-line" id="toLatest">Back to the latest</button></div>`;
   }
+  const kick = B ? (B.mode === "morning" ? "This morning" : "How the day went") : "Today";
+  const sum = x ? `<section class="sum" aria-labelledby="sumTitle"><p class="kick title-4">${kick}</p><h2 class="heading-4" id="sumTitle">${esc(x.headline)}</h2>
+      <p class="body-3 dek">${esc(x.summary)}</p><p><button type="button" class="linkish body-5" id="toBrief">Read the full briefing</button></p></section>`
+    : `<section class="sum" aria-labelledby="sumTitle"><p class="kick title-4">Today</p><h2 class="heading-5" id="sumTitle">No summary yet today</h2>
+      <p class="body-6 mute">The morning summary arrives after 7 am and the evening one after 4 pm. Prices, headlines and the calendar are live.</p></section>`;
+  h += `<div class="top2">${sum}${nextUp()}</div>${topicBlocks()}`;
   const list = D.briefings || [];
   const pick = list.length ? `<label class="sel"><span class="vh">Choose a briefing</span><select id="arch">${list.map((b) => `<option value="${esc(b.file)}"${b.file === briefFile ? " selected" : ""}>${esc(dayTxt(b.date))}, ${b.mode === "morning" ? "morning" : "evening"} briefing</option>`).join("")}</select><svg class="i" aria-hidden="true"><use href="#i-caret"/></svg></label>` : "";
-  h += x ? `<header class="brief-head"><div class="brief-meta"><p class="caption-5 mute">${esc(byline(B))}</p>${pick}</div><h2 class="heading-4">${esc(x.headline)}</h2><p class="body-3 dek">${esc(x.summary)}</p></header>`
-    : `<header class="brief-head">${pick ? `<div class="brief-meta"><span></span>${pick}</div>` : ""}<h2 class="heading-5">No briefing yet today</h2><p class="body-6 mute">The morning briefing arrives after 7 am and the evening one after 4 pm. The figures, calendar and rupee on this page are live.</p></header>`;
+  h += `<header class="brief-head" id="fullBrief" tabindex="-1"><div class="brief-meta"><h2 class="heading-4">Full briefing</h2>${pick}</div>
+    <p class="caption-5 mute">${x ? esc(byline(B)) : "The morning briefing arrives after 7 am and the evening one after 4 pm."}</p></header>`;
   h += lastSessionPart(x, k) + expectPart(x) + chainsPart(x) + flowsPart(x) + companiesPart(x) + policyPart(x) + worldPart(x) + rupeeMini() + comingPart();
   if (x && (x.followups || []).length) h += part("Following up", "From the last briefing", pts(x.followups));
   $("v-today").innerHTML = h;
@@ -628,6 +492,25 @@ function renderNews() {
     : `<li class="empty"><h3 class="heading-6">No stories here right now</h3><p class="body-6 mute">New headlines arrive every 30 minutes.</p></li>`);
   if (wide.matches) renderReader();
 }
+// after a tap on a Today headline: open that story in the list and bring it to the top of the screen
+function revealOpen() {
+  if (!S.open || S.view !== "news") return;
+  const li = document.querySelector(`#list .story-i[data-id="${CSS.escape(S.open)}"]`);
+  S.open = null;
+  if (li) {
+    const btn = li.querySelector(".s-btn");
+    if (!wide.matches && !li.querySelector(".exp")) {
+      const div = document.createElement("div");
+      div.className = "exp";
+      div.innerHTML = exHTML(lookup[li.dataset.id], false);
+      li.appendChild(div);
+      btn.setAttribute("aria-expanded", "true");
+    }
+    const y = li.getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 80 : 16);
+    scrollTo({ top: Math.max(0, y), behavior: "auto" });
+    btn.focus({ preventScroll: true });
+  }
+}
 function exHTML(s, mode) {
   const e = s.explainer || (B && B.explainers && B.explainers[s.id]);
   let h = `<div class="ex"><p class="caption-5 mute">${esc(s.source)}, ${esc(istFmt(s.published, LONG))}</p>`;
@@ -706,9 +589,12 @@ function show(scroll) {
   renderView();
   document.querySelectorAll(".nav a").forEach((a) => (a.dataset.v === S.view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   if (scroll) {
-    const top = S.view === "today" ? 0 : Math.max(0, $("main").getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 64 : 8));
-    if (Math.abs(scrollY - top) > 4) scrollTo({ top, behavior: calm.matches ? "auto" : "smooth" });
+    let top = S.view === "today" ? 0 : Math.max(0, $("main").getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 64 : 8));
+    if (S.view === "today" && S.todayY != null) { top = S.todayY; S.todayY = null; scrollTo({ top, behavior: "auto" }); }
+    else if (S.open) revealOpen();
+    else if (Math.abs(scrollY - top) > 4) scrollTo({ top, behavior: calm.matches ? "auto" : "smooth" });
   }
+  revealOpen();
 }
 function route(scroll) {
   let [v, sub] = decodeURIComponent(location.hash.slice(1)).split("/");
@@ -863,7 +749,7 @@ async function boot() {
   indexStories();
   renderHeader();
   await loadBrief(D.latest_briefing);
-  renderDay(true);
+  renderDay();
   route(false);
   if (!booted) {
     booted = true;
@@ -874,7 +760,7 @@ async function boot() {
 }
 function tick() {
   if (!D) return;
-  const changed = renderDay(false);
+  const changed = renderDay();
   if (changed && S.view === "today") renderToday();
 }
 let lastCheck = Date.now();
@@ -890,13 +776,13 @@ async function refresh() {
     indexStories();
     if (newBrief && onLatest) await loadBrief(D.latest_briefing);
     renderHeader();
-    renderDay(false);
+    renderDay();
     if (!(S.view === "news" && document.querySelector(".exp"))) renderView();
   } catch (e) { /* try again at the next check */ }
 }
 
 async function start() {
-  renderDay(false);
+  renderDay();
   let raw;
   try {
     raw = await fetchRaw("data/latest.json");
@@ -935,6 +821,14 @@ document.addEventListener("click", (e) => {
     document.querySelector(`[data-sec="${S.sec}"]`).focus();
     return;
   }
+  const hd = e.target.closest("[data-open]");
+  if (hd && lookup[hd.dataset.open]) {
+    S.todayY = scrollY; S.sec = hd.dataset.in; S.sel = hd.dataset.open; S.open = hd.dataset.open; S.q = ""; S.country = ""; S.sort = "top";
+    $("q").value = ""; $("sTop").setAttribute("aria-pressed", "true"); $("sNew").setAttribute("aria-pressed", "false");
+    location.hash = `#news/${S.sec}`;
+    return;
+  }
+  if (e.target.closest("#toBrief")) { $("fullBrief").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }); $("fullBrief").focus({ preventScroll: true }); return; }
   if (e.target.closest("#toLatest")) loadBrief(D.latest_briefing).then(renderToday);
 });
 document.addEventListener("change", (e) => {

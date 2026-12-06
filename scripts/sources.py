@@ -146,6 +146,11 @@ WORLD_POLITICS_WORDS = [
     "republicans", "gop", "primary election", "primaries", "ballot", "voters", "midterm", "midterms",
     "labour party", "conservative party", "tory", "tories", "opposition leader", "presidential race",
     "senate race", "impeachment", "re-election", "reelection", "coalition talks", "polling",
+    "democratic party", "democratic leader", "democratic senator", "republican party", "republican leader",
+    "senate majority leader", "senate minority leader", "senator", "senators", "congressman", "congresswoman",
+    "house speaker", "speaker of the house", "far right", "far-right", "far left", "far-left", "populist party",
+    "le pen", "national rally", "afd", "reform uk", "farage", "schumer", "mcconnell", "party leader",
+    "leadership race", "leadership contest", "no-confidence", "no confidence vote", "snap vote",
 ]
 
 # Low-value items dropped everywhere.
