@@ -1,0 +1,95 @@
+# News Desk
+
+A personal financial newspaper for Indian markets, the economy and world news. It runs by itself on
+GitHub for free: no Claude, no server, no monthly bill.
+
+## What it does
+
+- **Every 30 minutes** it collects headlines from about 60 news feeds and live market numbers, and rebuilds the page.
+  An open page picks up the new data by itself every 10 minutes.
+- **Hot today**: a moving line under the masthead with the 16 biggest stories of the last 18 hours,
+  one per topic, no politics. Hover over it or press the pause button to stop it; click a headline to read it.
+- **Twice a day** (the first run after 7 AM and after 4 PM India time) Google Gemini reads those articles and writes:
+  - the market story (last session, sectors, FII/DII, global cues)
+  - cause-and-effect chains ("US Fed signals higher rates → dollar rises → FIIs sell → rupee weakens")
+  - what to watch, government and RBI/SEBI moves, commodities and bullion, companies and founders
+  - a country-by-country world roundup
+  - a follow-up on stories from the previous briefing
+  - detailed explainers for the 30 or so most important stories, written from the full article text
+- Every AI point shows its sources. Points the AI can't tie to a real story are thrown away
+  automatically, and market numbers come straight from the data sources, never from the AI.
+- Party and election politics is filtered out, in India and abroad. Government policy, budgets, RBI, SEBI
+  and geopolitics are kept.
+
+## Private: password lock
+
+The page is locked with a password. Everything it shows (news, prices, briefings) is encrypted
+(AES-256) with your password before it is uploaded, so people who find the address, or read the
+code on GitHub, see only scrambled data. Search engines are told not to list it.
+
+- The password lives in one place: the `SITE_PASSWORD` secret on GitHub. It is never written in the code.
+- Tick "Remember on this device" and you won't be asked again on that phone or computer.
+  The **Lock** button next to the update time forgets it.
+- If `SITE_PASSWORD` is missing, nothing is published at all.
+- **Changing the password:** edit the secret, then run the workflow once. News, prices and new briefings
+  use the new password straight away. Briefings saved under the old password can't be opened any more
+  and drop out of the "Briefing" list, so pick a password you'll keep.
+
+## Where things come from
+
+| What | Source |
+|---|---|
+| Nifty, Bank Nifty, sectors, India VIX, FII/DII, market status | NSE (nseindia.com) |
+| Sensex, GIFT Nifty, US / Europe / Asia indices | Moneycontrol price feed |
+| Gold, silver, crude, natural gas, copper, USD/INR | Business Insider markets |
+| Bitcoin | CoinGecko |
+| News | Economic Times, Mint, BusinessLine, RBI, SEBI, Inc42, YourStory, BBC, Al Jazeera, DW, France 24, WSJ, FT, MarketWatch, Moscow Times, SCMP, Japan Times, Investing.com, OilPrice.com and more (full list in `scripts/sources.py`) |
+| Briefing and explainers | Google Gemini 4 Hydrogen (free tier), falling back to Gemini 3.8 Flash |
+
+## Files
+
+```
+scripts/sources.py   ← the only file you normally edit: feeds, sections, filters, AI model, times
+scripts/build.py     main script, run by GitHub every 30 minutes
+scripts/feeds.py     fetches and cleans the news
+scripts/markets.py   fetches the market numbers
+scripts/ai.py        talks to Gemini (the instructions to the AI are here)
+scripts/lock.py      encrypts the data with your password
+site/                the web page (index.html, style.css, app.js)
+site/data/           data the page reads; briefings/ keeps every briefing forever
+.github/workflows/update-news.yml   the 30-minute schedule
+```
+
+## Common changes
+
+- **Add or remove a news source:** edit the `FEEDS` list in `scripts/sources.py`. Each line is
+  `("short_id", "Source name", "RSS link", "section")`.
+- **Hide more topics:** add words to `POLITICS_WORDS`, `WORLD_POLITICS_WORDS` or `JUNK_WORDS` in `scripts/sources.py`.
+- **Change briefing times:** edit `MORNING_AFTER` / `EVENING_AFTER` in `sources.py`. The briefing is written
+  by the first run after that time.
+- **Change how often it updates:** edit the `cron` line in `.github/workflows/update-news.yml`.
+- **Use a stronger AI:** turn on billing in Google AI Studio, then put `"gemini-4-carbon"` first in `MODELS`.
+- **Write a briefing right now:** on GitHub, open Actions → Update news → Run workflow → choose morning or evening.
+
+You can paste any of these files into Gemini and ask it to make a change. The comments explain each part.
+
+## If something breaks
+
+- **Page not updating:** GitHub → Actions tab. A red ✗ run shows the error. A green run with a yellow
+  warning means setup is unfinished: the warning says what's missing (password secret or Pages). The most common causes are
+  an expired Gemini key (make a new one at aistudio.google.com/apikey and paste it into
+  Settings → Secrets and variables → Actions → `GEMINI_API_KEY`) or a news site changing its feed.
+- **One feed failing** doesn't stop the rest. The page footer lists feeds that didn't respond.
+- **GitHub pauses schedules** in repositories with no activity for 60 days. The twice-daily briefing commits
+  count as activity, so this shouldn't happen. If it does, Actions → Update news → "Enable workflow".
+
+## Run it on your own computer (optional)
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+GEMINI_API_KEY=your-key SITE_PASSWORD=your-password python scripts/build.py
+cd site && python -m http.server 8000     # then open http://localhost:8000
+```
+
+Not investment advice. AI can make mistakes; check the linked source before acting.

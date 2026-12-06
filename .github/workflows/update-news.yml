@@ -1,0 +1,98 @@
+name: Update news
+
+on:
+  schedule:
+    # Every 30 minutes: fresh headlines, prices and the hot-news ticker.
+    # The run at 7:07 AM IST writes the morning briefing, the one at 4:07 PM IST the evening briefing.
+    - cron: "7,37 * * * *"
+  workflow_dispatch:         # lets you press "Run workflow" on GitHub
+    inputs:
+      briefing:
+        description: "Write an AI briefing now?"
+        type: choice
+        options: [auto, morning, evening, none]
+        default: auto
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: news
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      # Until the password secret exists and Pages is switched on, runs stop here
+      # without an error, so GitHub does not email a failure every 30 minutes.
+      - name: Check setup
+        id: setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_PASSWORD: ${{ secrets.SITE_PASSWORD != '' }}
+          HAS_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          ok=true
+          if [ "$HAS_PASSWORD" != "true" ]; then
+            echo "::warning::Add the SITE_PASSWORD secret (Settings > Secrets and variables > Actions). Nothing is published without it."
+            ok=false
+          fi
+          if ! gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then
+            echo "::warning::Turn on GitHub Pages: Settings > Pages > Source: GitHub Actions."
+            ok=false
+          fi
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::No GEMINI_API_KEY secret: news and prices update, but no AI briefings or explainers."
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          ref: ${{ github.event.repository.default_branch }}   # latest commit, so a briefing is never written twice
+
+      - uses: actions/setup-python@v7
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+        if: steps.setup.outputs.ok == 'true'
+
+      - name: Collect news, prices and (when due) write the AI briefing
+        if: steps.setup.outputs.ok == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          REQUIRE_PASSWORD: "1"   # never publish unencrypted
+        run: python -u scripts/build.py --briefing "${{ github.event.inputs.briefing || 'auto' }}"
+
+      - name: Save new briefings to the repository
+        if: steps.setup.outputs.ok == 'true'
+        run: |
+          git config user.name "news-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/briefings
+          if ! git diff --cached --quiet; then
+            git commit -m "Briefing $(TZ=Asia/Kolkata date +'%Y-%m-%d %H:%M') IST"
+            git pull --rebase
+            git push
+          fi
+
+      - uses: actions/configure-pages@v6
+        if: steps.setup.outputs.ok == 'true'
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          path: site
+      - id: deploy
+        if: steps.setup.outputs.ok == 'true'
+        uses: actions/deploy-pages@v5

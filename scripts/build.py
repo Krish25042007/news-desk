@@ -1,0 +1,388 @@
+"""Build the news page data.
+
+Run:  python scripts/build.py                 (hourly: news + markets, AI briefing when due)
+      python scripts/build.py --briefing morning   (force a morning briefing)
+      python scripts/build.py --briefing none      (never call the AI)
+
+Writes:
+  site/data/latest.json                 everything the page shows
+  site/data/briefings/<date>-am|pm.json the AI briefings (kept forever, small)
+  site/data/briefings/index.json        list of briefings for the archive menu
+"""
+import argparse
+import concurrent.futures as cf
+import json
+import os
+import sys
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+import requests
+import trafilatura
+
+sys.path.insert(0, str(Path(__file__).parent))
+import ai  # noqa: E402
+import feeds  # noqa: E402
+import lock  # noqa: E402
+import markets  # noqa: E402
+import sources as S  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "site" / "data"
+BRIEF_DIR = DATA / "briefings"
+IST = timezone(timedelta(hours=5, minutes=30))
+SECTION_TITLES = {s["id"]: s["title"] for s in S.SECTIONS}
+
+
+def load_json(path, default):
+    try:
+        return lock.unseal(json.loads(Path(path).read_text()))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+    except Exception as e:  # noqa: BLE001  (wrong password for an old file)
+        print(f"  could not unlock {Path(path).name}: {e.__class__.__name__}")
+        return default
+
+
+def save_json(path, obj):
+    """Every data file is encrypted with the site password (see lock.py)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(lock.seal(obj), ensure_ascii=False, separators=(",", ":")))
+
+
+def lock_old_files():
+    """Encrypt any briefing that was saved before the password was set."""
+    if not lock.password():
+        return
+    for f in BRIEF_DIR.glob("*.json"):
+        try:
+            raw = json.loads(f.read_text())
+        except json.JSONDecodeError:
+            continue
+        if not lock.is_locked(raw):
+            save_json(f, raw)
+            print(f"  locked {f.name}")
+
+
+HOT_CAPS = {"sports": 1, "entertainment": 1, "tech": 2, "india": 1, "startups": 2}
+HOT_WEIGHT = {"markets": 1.0, "economy": 1.0, "companies": 0.95, "world": 1.0, "global": 0.95, "commodities": 0.9,
+              "startups": 0.8, "india": 0.6, "tech": 0.6, "sports": 0.45, "entertainment": 0.35}
+
+
+HOT_COMMON = set("crore lakh net profit loss posts shares share stock stocks market markets billion million "
+                 "percent quarter year week 000 report says amid".split())
+
+
+def _same_story(a, b):
+    """Looser duplicate check for the ticker: shared names or figures."""
+    common = a & b
+    strong = [w for w in common if len(w) >= 6 or w.isdigit()]
+    return len(common) >= 3 or (len(common) >= 2 and strong)
+
+
+def hot_news(by_section, now, n=16):
+    """The day's hottest stories for the moving ticker: high score, recent, a mix of sections."""
+    pool, seen = [], set()
+    for sec, lst in by_section.items():
+        for st in lst[:12]:
+            age = (now - datetime.fromisoformat(st["published"])).total_seconds() / 3600
+            if st["id"] not in seen and age <= 18:
+                seen.add(st["id"])
+                pool.append((st["score"] * HOT_WEIGHT.get(sec, 0.5), sec, st))
+    pool.sort(key=lambda x: x[0], reverse=True)
+    out, toks, per = [], [], {}
+    for _, sec, st in pool:
+        if per.get(sec, 0) >= HOT_CAPS.get(sec, 3):
+            continue
+        tk = feeds.tokens(st["title"]) - HOT_COMMON
+        if any(_same_story(tk, t) for t in toks):
+            continue
+        out.append(st["id"])
+        toks.append(tk)
+        per[sec] = per.get(sec, 0) + 1
+        if len(out) >= n:
+            break
+    return out
+
+
+# ---------------------------------------------------------------- when to brief
+def decide_mode(arg, ist, index):
+    if arg in ("morning", "evening"):
+        return arg
+    if arg == "none":
+        return None
+    have = {b["file"] for b in index}
+    date = ist.strftime("%Y-%m-%d")
+    hm = (ist.hour, ist.minute)
+    if hm >= S.EVENING_AFTER and f"{date}-pm.json" not in have:
+        return "evening"
+    if S.MORNING_AFTER <= hm < S.EVENING_AFTER and f"{date}-am.json" not in have:
+        return "morning"
+    return None
+
+
+# ---------------------------------------------------------------- text for the AI
+def fmt_q(q, unit=""):
+    if not q:
+        return "n/a"
+    ch = "" if q.get("change") is None else f" {q['change']:+,.2f}"
+    pc = "" if q.get("pct") is None else f" ({q['pct']:+.2f}%)"
+    wk = "" if q.get("week_pct") is None else f", 1 week {q['week_pct']:+.2f}%"
+    return f"{q['price']:,.2f}{unit}{ch}{pc}{wk}"
+
+
+def market_text(m):
+    L = []
+    st = m.get("status") or {}
+    L.append(f"NSE status: {st.get('message', 'unknown')}; last session data time: {st.get('trade_date') or m.get('nse_timestamp')}")
+    for k, q in m.get("indices", {}).items():
+        extra = ""
+        if k == "NIFTY 50" and q.get("advances") is not None:
+            extra = f"; Nifty 50 stocks up {int(q['advances'])}, down {int(q['declines'])}; day range {q.get('low')} - {q.get('high')}"
+        L.append(f"{q['name']}: {fmt_q(q)}{extra}")
+    if m.get("sectors"):
+        L.append("Sector indices (last session % change): " + ", ".join(f"{s['name']} {s['pct']:+.2f}%" for s in m["sectors"]))
+    for f in m.get("flows", []):
+        L.append(f"{f['who']} on {f['date']}: bought ₹{f['buy']:,.0f} cr, sold ₹{f['sell']:,.0f} cr, net ₹{f['net']:+,.0f} cr")
+    for g in m.get("global", []):
+        L.append(f"{g['name']} ({g.get('region')}, {g.get('state', '')}): {fmt_q(g)}")
+    for c in m.get("commodities", []):
+        L.append(f"{c['name']} ({c.get('unit', '')}): {fmt_q(c)}")
+    return "\n".join(L)
+
+
+def ist_str(iso):
+    return datetime.fromisoformat(iso).astimezone(IST).strftime("%a %d %b %H:%M")
+
+
+AI_SECTION_LIMITS = {"markets": 30, "economy": 25, "companies": 25, "startups": 15, "world": 35, "global": 22,
+                     "commodities": 18, "india": 12, "tech": 10, "sports": 0, "entertainment": 0}
+
+
+def stories_text(by_section):
+    lines, seen = [], set()
+    for sec, limit in AI_SECTION_LIMITS.items():
+        for st in by_section.get(sec, [])[:limit]:
+            if st["id"] in seen:
+                continue
+            seen.add(st["id"])
+            src = st["source"] + (f" +{len(st['sources']) - 1} more" if len(st["sources"]) > 1 else "")
+            lines.append(f"{st['id']} | {sec} | {src} | {ist_str(st['published'])} | {st['title']} — {st['summary'][:230]}")
+    return "\n".join(lines), seen
+
+
+def previous_text(prev):
+    if not prev:
+        return "(none)"
+    b = prev["brief"]
+    out = [f"Written {ist_str(prev['generated_at'])} IST ({prev['mode']}). Headline: {b.get('headline', '')}"]
+    for c in b.get("chains", [])[:5]:
+        out.append(f"- chain: {c.get('cause')} -> {c.get('effect')}")
+    for k in ("drivers", "watch", "policy", "commodities"):
+        for p in b.get(k, [])[:4]:
+            out.append(f"- {k}: {p.get('text')}")
+    for w in b.get("world", [])[:8]:
+        for p in w.get("points", [])[:2]:
+            out.append(f"- world/{w.get('region')}: {p.get('text')}")
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------- article text
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
+
+
+def article_text(story):
+    """Full text from the first non-paywalled outlet that covered the story."""
+    for src in story["sources"]:
+        if src["source"] in S.PAYWALLED:
+            continue
+        try:
+            html = requests.get(src["link"], headers=UA, timeout=20).text
+            txt = trafilatura.extract(html, include_comments=False, include_tables=False) or ""
+        except Exception:  # noqa: BLE001
+            continue
+        words = txt.split()
+        if len(words) >= 150:
+            return " ".join(words[:1100]), True, src["source"]
+    return story["summary"], False, story["source"]
+
+
+# ---------------------------------------------------------------- validation
+def keep_valid(points, valid):
+    out = []
+    for p in points or []:
+        if not isinstance(p, dict):
+            continue
+        ids = [i for i in p.get("ids", []) if i in valid]
+        if ids:
+            p["ids"] = ids
+            out.append(p)
+    return out
+
+
+def clean_brief(b, valid):
+    b = b if isinstance(b, dict) else {}
+    clean = {"headline": str(b.get("headline", "")).strip(), "summary": str(b.get("summary", "")).strip()}
+    mk = b.get("market") or {}
+    clean["market"] = {"title": str(mk.get("title", "")), "paragraphs": [str(p) for p in mk.get("paragraphs", []) if p][:5]}
+    for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups"):
+        clean[k] = keep_valid(b.get(k), valid)
+    world = []
+    for w in b.get("world") or []:
+        pts = keep_valid(w.get("points"), valid) if isinstance(w, dict) else []
+        if pts:
+            world.append({"region": str(w.get("region", "Global")), "points": pts})
+    clean["world"] = world
+    picks = {}
+    for sec, ids in (b.get("picks") or {}).items():
+        if sec in SECTION_TITLES and isinstance(ids, list):
+            picks[sec] = [i for i in ids if i in valid]
+    clean["picks"] = picks
+    return clean
+
+
+# ---------------------------------------------------------------- briefing
+def make_briefing(mode, ist, m, by_section, prev):
+    print(f"AI briefing ({mode}):")
+    s_text, valid = stories_text(by_section)
+    spec = {s["id"]: f"up to {s['explain']} story ids" for s in S.SECTIONS if s["explain"]}
+    prompt = ai.brief_prompt(mode, ist, market_text(m), s_text, previous_text(prev), spec)
+    raw, model = ai.ask(prompt, ai.BRIEF_SYSTEM)
+    brief = clean_brief(raw, valid)
+
+    lookup = {}
+    for sec, lst in by_section.items():
+        for st in lst:
+            lookup.setdefault(st["id"], st)
+
+    # pick stories to explain: AI picks first, then fill with top-ranked ones
+    chosen = []
+    for sec in S.SECTIONS:
+        want = sec["explain"]
+        if not want:
+            continue
+        ids = [i for i in brief["picks"].get(sec["id"], []) if i in lookup]
+        ids += [st["id"] for st in by_section.get(sec["id"], []) if st["id"] not in ids]
+        taken = 0
+        for i in ids:
+            if taken >= want:
+                break
+            if i in chosen or all(x["source"] in S.PAYWALLED for x in lookup[i]["sources"]):
+                continue
+            chosen.append(i)
+            taken += 1
+    print(f"  fetching full text of {len(chosen)} articles")
+    with cf.ThreadPoolExecutor(8) as ex:
+        texts = dict(zip(chosen, ex.map(lambda i: article_text(lookup[i]), chosen)))
+    full = sum(1 for t in texts.values() if t[1])
+    print(f"  got full text for {full}/{len(chosen)}")
+
+    explainers = {}
+    batch_size = 12
+    for n in range(0, len(chosen), batch_size):
+        batch = []
+        for i in chosen[n:n + batch_size]:
+            txt, is_full, src = texts[i]
+            st = lookup[i]
+            batch.append({"id": i, "title": st["title"], "src": src, "time": ist_str(st["published"]),
+                          "section": SECTION_TITLES[st["section"]], "text": txt, "full": is_full})
+        try:
+            out, _ = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM)
+            for e in out.get("explainers", []):
+                if isinstance(e, dict) and e.get("id") in texts:
+                    explainers[e["id"]] = {
+                        "what": [str(p) for p in e.get("what", []) if p][:4],
+                        "why": str(e.get("why", "")), "impact": str(e.get("impact", "")),
+                        "numbers": [str(x) for x in e.get("numbers", []) if x][:4],
+                        "from": "full article" if texts[e["id"]][1] else "summary only",
+                        "via": texts[e["id"]][2],
+                    }
+        except ai.AIError as err:
+            print("  explainer batch failed:", err)
+    print(f"  {len(explainers)} explainers written")
+
+    cited = set(explainers)
+    for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups"):
+        for p in brief[k]:
+            cited.update(p["ids"])
+    for w in brief["world"]:
+        for p in w["points"]:
+            cited.update(p["ids"])
+    stories = {i: {k: lookup[i][k] for k in ("title", "link", "source", "published", "section", "sources")}
+               for i in cited if i in lookup}
+    return {
+        "mode": mode, "date": ist.strftime("%Y-%m-%d"), "generated_at": datetime.now(timezone.utc).isoformat(),
+        "model": model, "brief": brief, "explainers": explainers, "stories": stories,
+        "market_snapshot": {"indices": m.get("indices"), "flows": m.get("flows"), "status": m.get("status")},
+    }
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--briefing", default="auto", choices=["auto", "morning", "evening", "none"])
+    args = ap.parse_args()
+
+    now = datetime.now(timezone.utc)
+    ist = now.astimezone(IST)
+    print(f"Run at {ist:%Y-%m-%d %H:%M} IST")
+    if os.environ.get("REQUIRE_PASSWORD") and not lock.password():
+        sys.exit("SITE_PASSWORD secret is missing. Add it in GitHub: Settings > Secrets and variables > "
+                 "Actions > New repository secret. The site is not published without it, so it stays private.")
+    print("Data will be " + ("encrypted with the site password" if lock.password() else "UNENCRYPTED (no SITE_PASSWORD)"))
+    lock_old_files()
+
+    m = markets.fetch_all()
+    by_section, health, dropped = feeds.fetch_all(now)
+
+    index = load_json(BRIEF_DIR / "index.json", [])
+    mode = decide_mode(args.briefing, ist, index)
+    if mode and os.environ.get("GEMINI_API_KEY"):
+        prev = load_json(BRIEF_DIR / index[0]["file"], None) if index else None
+        try:
+            b = make_briefing(mode, ist, m, by_section, prev)
+            fname = f"{b['date']}-{'am' if mode == 'morning' else 'pm'}.json"
+            save_json(BRIEF_DIR / fname, b)
+            index = [x for x in index if x["file"] != fname]
+            index.insert(0, {"file": fname, "date": b["date"], "mode": mode, "headline": b["brief"]["headline"],
+                             "generated_at": b["generated_at"]})
+            index.sort(key=lambda x: x["generated_at"], reverse=True)
+            save_json(BRIEF_DIR / "index.json", index)
+            print(f"  saved {fname}")
+        except ai.AIError as err:
+            print("AI briefing failed, keeping the last one:", err)
+    elif mode:
+        print("Briefing due but GEMINI_API_KEY is not set; skipping AI.")
+
+    # explainers from today's briefings (and the latest one) attach to stories
+    explainers = {}
+    for entry in reversed(index[:3]):
+        b = load_json(BRIEF_DIR / entry["file"], {})
+        explainers.update(b.get("explainers", {}))
+    sections = []
+    for s in S.SECTIONS:
+        lst = []
+        for st in by_section.get(s["id"], []):
+            st = dict(st)
+            if st["id"] in explainers:
+                st["explainer"] = explainers[st["id"]]
+            lst.append(st)
+        sections.append({"id": s["id"], "title": s["title"], "stories": lst})
+
+    latest = {
+        "generated_at": now.isoformat(),
+        "markets": {k: v for k, v in m.items() if k != "breadth"},
+        "sections": sections,
+        "hot": hot_news(by_section, now),
+        "latest_briefing": index[0]["file"] if index else None,
+        "briefings": index[:60],
+        "politics_hidden": dropped,
+        "feeds": {"ok": sum(1 for h in health.values() if h["ok"]), "total": len(health),
+                  "failed": [k for k, h in health.items() if not h["ok"]]},
+    }
+    save_json(DATA / "latest.json", latest)
+    print(f"Wrote {DATA / 'latest.json'} ({(DATA / 'latest.json').stat().st_size // 1024} KB)")
+
+
+if __name__ == "__main__":
+    main()
