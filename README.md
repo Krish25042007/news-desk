@@ -6,7 +6,8 @@ GitHub for free: no Claude, no server, no monthly bill.
 ## What it does
 
 - **Every 30 minutes** it collects headlines from about 60 news feeds and live market numbers, and rebuilds the page.
-  An open page picks up the new data by itself every 10 minutes.
+  An open page picks up the new data by itself every 10 minutes. If the data is over 75 minutes old, the
+  "Updated" time at the top turns red and says how old it is.
 - **Hot today**: a moving line under the masthead with the 16 biggest stories of the last 18 hours,
   one per topic, no politics. Hover over it or press the pause button to stop it; click a headline to read it.
 - **Twice a day** (the first run after 7 AM and after 4 PM India time) Google Gemini reads those articles and writes:

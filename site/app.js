@@ -739,7 +739,12 @@ function indexStories() {
   for (const sec of D.sections) for (const s of sec.stories) lookup[s.id] = s;
 }
 function renderHeader() {
-  $("stamp").innerHTML = `Updated ${esc(istFmt(D.generated_at, { hour: "numeric", minute: "2-digit" }))}<span class="stamp-x">, India time</span>`;
+  const age = Math.round((Date.now() - new Date(D.generated_at)) / 60000);
+  const late = age > 75;  // updates come about every 30 minutes, so this means GitHub skipped some
+  const ago = age < 120 ? `${age} min ago` : age < 2880 ? `${Math.round(age / 60)} h ago` : `${Math.round(age / 1440)} days ago`;
+  $("stamp").innerHTML = `Updated ${esc(istFmt(D.generated_at, { hour: "numeric", minute: "2-digit" }))}${late ? `, ${ago}` : `<span class="stamp-x">, India time</span>`}`;
+  $("stamp").classList.toggle("late", late);
+  $("stamp").title = late ? "The page normally updates about every 30 minutes. GitHub has skipped some updates." : "";
   const f = D.feeds || { ok: 0, total: 0, failed: [] };
   $("footStats").textContent = `${f.ok} of ${f.total} feeds answered at the last update${(f.failed || []).length ? ` (not responding: ${f.failed.join(", ")})` : ""}. ${D.politics_hidden || 0} politics stories hidden.`;
 }
@@ -761,6 +766,7 @@ async function boot() {
 function tick() {
   if (!D) return;
   const changed = renderDay();
+  renderHeader();
   if (changed && S.view === "today") renderToday();
 }
 let lastCheck = Date.now();
