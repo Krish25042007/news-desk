@@ -46,6 +46,10 @@ FEEDS = [
     ("mint_economy", "Mint",           "https://www.livemint.com/rss/economy", "economy"),
     ("bl_economy",   "BusinessLine",   "https://www.thehindubusinessline.com/economy/feeder/default.rss", "economy"),
     ("rbi",          "RBI",            "https://www.rbi.org.in/pressreleases_rss.xml", "economy"),
+    # RBI's own site often refuses cloud servers such as GitHub's (error 418),
+    # so RBI news also comes from two banking desks, RBI stories only.
+    ("bl_rbi",       "BusinessLine",   "https://www.thehindubusinessline.com/money-and-banking/feeder/default.rss", "economy"),
+    ("et_rbi",       "Economic Times", "https://economictimes.indiatimes.com/industry/banking/finance/rssfeeds/13358259.cms", "economy"),
     ("sebi",         "SEBI",           "https://www.sebi.gov.in/sebirss.xml", "economy"),
     # Companies
     ("et_industry",  "Economic Times", "https://economictimes.indiatimes.com/industry/rssfeeds/13352306.cms", "companies"),
@@ -119,6 +123,14 @@ IMPORTANCE_FEEDS = [
 MAX_AGE_HOURS = 36
 MAX_AGE_HOURS_SLOW = 96            # for RBI and SEBI, which publish less often
 SLOW_FEEDS = {"rbi", "sebi"}
+
+# Feeds that keep only the stories whose headline names one of these.
+ONLY_IF_TITLE_HAS = {
+    "bl_rbi": ["rbi", "reserve bank"],
+    "et_rbi": ["rbi", "reserve bank"],
+}
+# Sites that sometimes refuse servers. A refusal is logged as "skip", not FAIL.
+OFTEN_REFUSED = {"rbi": "RBI news still comes in through bl_rbi and et_rbi"}
 MAX_PER_SECTION = 40
 
 # ---------------------------------------------------------------------------

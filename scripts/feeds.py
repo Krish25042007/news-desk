@@ -70,6 +70,9 @@ def fetch_feed(feed):
             "section": section, "summary": clean(e.get("summary") or e.get("description"), 420),
             "published": parse_time(e),
         })
+    words = S.ONLY_IF_TITLE_HAS.get(fid)
+    if words:
+        items = [it for it in items if _has(it["title"].lower(), words)]
     return fid, items, None
 
 
@@ -200,7 +203,10 @@ def fetch_all(now):
     with cf.ThreadPoolExecutor(12) as ex:
         for fid, items, err in ex.map(fetch_feed, feeds):
             health[fid] = {"ok": err is None, "items": len(items), "error": err}
-            print(f"  {'ok  ' if err is None else 'FAIL'} {fid:16s} {len(items):3d} {err or ''}")
+            if err and fid in S.OFTEN_REFUSED and re.search(r"\b(403|418|429)\b", err):
+                print(f"  skip {fid:16s}   0 the site refused this server ({err.split(' Client')[0]}); {S.OFTEN_REFUSED[fid]}")
+            else:
+                print(f"  {'ok  ' if err is None else 'FAIL'} {fid:16s} {len(items):3d} {err or ''}")
             if err:
                 continue
             if items and items[0]["section"] == "_importance":

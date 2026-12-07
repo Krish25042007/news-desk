@@ -96,6 +96,8 @@ stops, the hourly schedule in `timer.yml` restarts it, or press Actions → Time
   an expired Gemini key (make a new one at aistudio.google.com/apikey and paste it into
   Settings → Secrets and variables → Actions → `GEMINI_API_KEY`) or a news site changing its feed.
 - **One feed failing** doesn't stop the rest. The page footer lists feeds that didn't respond.
+  RBI's own site often refuses GitHub's servers (error 418), so its feed shows as `skip` in the log;
+  RBI news still arrives through BusinessLine and Economic Times banking feeds (`bl_rbi`, `et_rbi`).
 - **GitHub pauses schedules** in repositories with no activity for 60 days. The twice-daily briefing commits
   count as activity, so this shouldn't happen. If it does, Actions → Update news → "Enable workflow".
 
