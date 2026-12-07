@@ -39,8 +39,11 @@ def _event(d, title, kind, region, source, time_=None, detail="", link=None, imp
 
 
 def _clean(text):
-    """Feed titles sometimes carry hyphens; the page copy avoids them."""
-    return re.sub(r"\s*-\s*", " ", text).replace("  ", " ").strip()
+    """Feed titles sometimes carry hyphens; the page copy avoids them, except between
+    numbers, where they mean a range (2021-22, 10-12 Dec)."""
+    text = re.sub(r"(\d)-(\d)", "\\1\u2011\\2", text)
+    text = re.sub(r"\s*-\s*", " ", text).replace("  ", " ").strip()
+    return text.replace("\u2011", "-")
 
 
 # ---------------------------------------------------------------- NSE

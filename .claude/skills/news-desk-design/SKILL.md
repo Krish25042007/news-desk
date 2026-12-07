@@ -29,10 +29,13 @@ on the news page. Simplicity wins over everything below.
 
 ## Page map
 
-- **Header:** logo, update time, Lock. A bell links to Alerts on phones.
+- **Header:** logo, update time, the Aa Display menu (text size 90 to 130%, theme Automatic, Light or Dark,
+  both kept in localStorage and applied by gate.js before the first paint), Lock. A bell links to Alerts on phones.
 - **The day:** one status line: mode name with a dot (magenta while the market is open) and the countdown.
-- **Nav:** Today, News, Calendar, Rupee, Prices, Alerts. A floating bar on wide screens, a bottom tab bar
-  under 1024 px (Alerts moves to the header bell there).
+- **Nav:** Today, News, Calendar, Rupee, Prices, Alerts. A floating bar on wide screens that gains a frosted
+  band once the page scrolls (nav-sentinel), a bottom tab bar under 1024 px (Alerts moves to the header bell
+  there). Tapping the page already open scrolls it to the top. Skip to content is handled in app.js so it
+  never changes the address.
 - **Today, top to bottom:**
   1. The numbers row (eight fixed figures).
   2. The summary: "This morning" or "How the day went", the briefing headline and its summary, and a
@@ -41,11 +44,20 @@ on the news page. Simplicity wins over everything below.
   3. Headlines by topic: Markets, Economy, Companies, Startups, World, Global economy, Commodities, Tech.
      Three headlines each, no story repeated, a More link to the section. Sports, Entertainment and India
      general news are on the news page only.
-  4. The full briefing, unchanged, with the briefing picker in its header.
+  4. The full briefing, unchanged, with the briefing picker in its header and a reading time in the byline.
+     A contents list sits beside it on wide screens (sticky, the section in view marked magenta) and is a
+     row of buttons on phones. An older briefing shows the figures saved with it (market_snapshot), and
+     says so where a figure was not saved. Companies and World can be hidden with a Hide button.
+     The first bps, FII, DII and 52 week on Today get a plain meaning on hover, focus or tap.
 - **Calendar:** grouped by week and day, filters, SME IPOs hidden unless asked.
-- **Rupee:** rupees per unit, coloured from the rupee's side (red means the rupee lost ground).
+- **Rupee:** rupees per unit, coloured from the rupee's side (red means the rupee lost ground), with the
+  legend written out under the table.
+- **Figures:** every move has a drawn triangle (CSS, never a glyph) beside a signed number, N/A when a value
+  is missing, and th scope on every table. Sector bars are a list with a stronger zero line.
 - **Alerts:** Telegram status, pairing code and setup steps. Pairing codes exist only inside the encrypted data.
 - **Lock:** show password, Caps Lock warning, plain error, and forgiveness for spacing and capital slips.
+  gate.js (in head, because the CSP blocks inline scripts) hides the page before first paint on a device
+  that has not kept its key, so the page frame never flashes before the lock.
 
 ## Tokens
 
@@ -61,6 +73,7 @@ Colour comes from Indian banknotes: the lavender of the ₹100 note for raised b
 | Ink | #1B1630 | #F3F1F8 |
 | Muted ink | #5E5873 | #A9A3BC |
 | Now and focus (magenta) | #B0125B | #FF5C9D |
+| Field border (inputs, picker; 3:1 on paper) | #8C86A0 | #706A84 |
 | Up | #0B7A3A | #4ADE80 |
 | Down | #C42323 | #FF7B7B |
 

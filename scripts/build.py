@@ -357,7 +357,8 @@ def make_briefing(mode, ist, m, by_section, prev):
     return {
         "mode": mode, "date": ist.strftime("%Y-%m-%d"), "generated_at": datetime.now(timezone.utc).isoformat(),
         "model": model, "brief": brief, "explainers": explainers, "stories": stories,
-        "market_snapshot": {"indices": m.get("indices"), "flows": m.get("flows"), "status": m.get("status")},
+        "market_snapshot": {"indices": m.get("indices"), "flows": m.get("flows"), "status": m.get("status"),
+                            "sectors": m.get("sectors")},
     }
 
 

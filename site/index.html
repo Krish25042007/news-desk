@@ -17,6 +17,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/poppins-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/poppins-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script src="gate.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -36,6 +37,7 @@
   <symbol id="i-warn" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></symbol>
   <symbol id="i-tg" viewBox="0 0 256 256"><path d="M228.88,26.19a9,9,0,0,0-9.16-1.57L17.06,103.93a14.22,14.22,0,0,0,2.43,27.21L72,141.45V200a15.92,15.92,0,0,0,10,14.83,15.91,15.91,0,0,0,17.51-3.73l25.32-26.26L165,220a15.88,15.88,0,0,0,10.51,4,16.3,16.3,0,0,0,5-.79,15.85,15.85,0,0,0,10.67-11.63L231.77,35A9,9,0,0,0,228.88,26.19Zm-61.14,36L78.15,126.35l-49.6-9.73ZM88,200V152.52l24.79,21.74Zm87.53,8L92.85,135.5l119-85.29Z"/></symbol>
   <symbol id="i-caret" viewBox="0 0 256 256"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
+  <symbol id="i-aa" viewBox="0 0 256 256"><path d="M87.24,52.59a8,8,0,0,0-14.48,0l-64,136a8,8,0,1,0,14.48,6.81L39.9,160h80.2l16.66,35.4a8,8,0,1,0,14.48-6.81ZM47.43,144,80,74.79,112.57,144ZM200,96c-12.76,0-22.73,3.47-29.63,10.32a8,8,0,0,0,11.26,11.36c3.8-3.77,10-5.68,18.37-5.68,13.23,0,24,9,24,20v3.22A42.76,42.76,0,0,0,200,128c-22.06,0-40,16.15-40,36s17.94,36,40,36a42.73,42.73,0,0,0,24-7.25,8,8,0,0,0,16-.75V132C240,111.83,222.06,96,200,96Zm0,88c-13.23,0-24-9-24-20s10.77-20,24-20,24,9,24,20S213.23,184,200,184Z"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
@@ -45,6 +47,20 @@
     <span class="brand-t"><span class="title-3">News Desk</span><span class="caption-5 mute" id="stamp">India time</span></span>
   </a>
   <div class="top-r">
+    <details class="disp" id="disp">
+      <summary class="icon-btn" aria-label="Display settings"><svg class="i" aria-hidden="true"><use href="#i-aa"/></svg><span class="lock-t" aria-hidden="true">Display</span></summary>
+      <div class="disp-menu">
+        <p class="title-4" id="sizeL">Text size</p>
+        <div class="seg" role="group" aria-labelledby="sizeL">
+          <button type="button" data-size-set="90" aria-pressed="false">90%</button><button type="button" data-size-set="" aria-pressed="true">100%</button><button type="button" data-size-set="115" aria-pressed="false">115%</button><button type="button" data-size-set="130" aria-pressed="false">130%</button>
+        </div>
+        <p class="title-4" id="themeL">Theme</p>
+        <div class="seg" role="group" aria-labelledby="themeL" aria-describedby="themeN">
+          <button type="button" data-theme-set="" aria-pressed="true">Automatic</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+        </div>
+        <p class="caption-5 mute" id="themeN">Automatic follows your phone or computer. Both choices stay on this browser.</p>
+      </div>
+    </details>
     <a class="icon-btn bell" href="#alerts" aria-label="Telegram alerts"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></a>
     <button class="icon-btn" id="lockBtn" type="button" aria-label="Lock this device" hidden><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span class="lock-t">Lock</span></button>
   </div>
@@ -55,6 +71,7 @@
   <p class="body-6 mute" id="modeSub"></p>
 </section>
 
+<div class="nav-sentinel" aria-hidden="true"></div>
 <nav class="nav" aria-label="Pages">
   <div class="nav-in">
     <a href="#today" data-v="today"><svg class="i" aria-hidden="true"><use href="#i-today"/></svg><span>Today</span></a>
@@ -67,6 +84,7 @@
 </nav>
 
 <main id="main" tabindex="-1">
+  <p class="vh" id="edStatus" role="status" aria-live="polite"></p>
   <section class="view wrap" id="v-today" aria-label="Today">
     <div class="nums" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
   </section>

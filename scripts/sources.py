@@ -124,6 +124,17 @@ MAX_AGE_HOURS = 36
 MAX_AGE_HOURS_SLOW = 96            # for RBI and SEBI, which publish less often
 SLOW_FEEDS = {"rbi", "sebi"}
 
+# Sports stories that arrive through world or India feeds move to Sports.
+# Words are matched whole, in the headline only. Words with common other meanings
+# (coach, marathon, boxing, US Open, hat-trick, grand slam) are left out on purpose.
+SPORTS_WORDS = [
+    "cricket", "cricketer", "football", "footballer", "soccer", "premier league", "champions league", "la liga",
+    "serie a", "bundesliga", "fifa", "uefa", "world cup", "olympic", "olympics", "paralympic", "paralympics",
+    "tennis", "wimbledon", "australian open", "french open", "formula one", "formula 1", "grand prix",
+    "nba", "nfl", "mlb", "nhl", "ipl", "test match", "odi", "t20", "rugby", "athletics", "goalkeeper",
+    "midfielder", "transfer window", "semi-final", "quarter-final", "match report",
+]
+
 # Feeds that keep only the stories whose headline names one of these.
 ONLY_IF_TITLE_HAS = {
     "bl_rbi": ["rbi", "reserve bank"],

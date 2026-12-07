@@ -11,6 +11,9 @@ const nf = (v, d = 2) => !ok(v) ? "–" : Number(v).toLocaleString("en-IN", { mi
 const sign = (v, d = 2) => !ok(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + nf(Math.abs(v), d);
 const pctTxt = (v) => !ok(v) ? "–" : `${sign(v)}%`;
 const dir = (v) => !ok(v) ? "flat" : v > 0 ? "up" : v < 0 ? "down" : "flat";
+// A change as shown in figures: a drawn triangle for the direction (the sign is in the text), N/A when missing.
+const pctH = (v) => !ok(v) ? `<span aria-hidden="true">N/A</span><span class="vh">Not available</span>`
+  : `${v > 0 ? '<i class="ar u" aria-hidden="true"></i>' : v < 0 ? '<i class="ar d" aria-hidden="true"></i>' : ""}${pctTxt(v)}`;
 const TZ = "Asia/Kolkata";
 const istFmt = (d, o) => new Date(d).toLocaleString("en-IN", { timeZone: TZ, ...o });
 const LONG = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
@@ -73,7 +76,15 @@ const cal = () => (D && D.calendar) || [];
 const flow = (who) => (M().flows || []).find((f) => (who === "DII" ? f.who === "DII" : f.who !== "DII"));
 const story = (id) => lookup[id] || (B && B.stories && B.stories[id] && { id, ...B.stories[id] });
 const isSme = (e) => e.kind === "ipo" && /\bSME\b/.test(e.title);
-const lastSession = () => { const t = parseTrade((M().status || {}).trade_date); return t ? t.iso : null; };
+const lastSession = (m = M()) => { const t = parseTrade((m.status || {}).trade_date); return t ? t.iso : null; };
+// An older briefing from the picker is shown with the figures saved alongside it, never today's.
+const onOld = () => !!(B && D && D.latest_briefing && briefFile !== D.latest_briefing);
+const BM = () => {
+  if (!onOld()) return M();
+  const s = B.market_snapshot || {};
+  return { indices: s.indices || null, flows: s.flows || null, status: s.status || null, sectors: s.sectors || null, saved: true };
+};
+const liveNote = () => onOld() ? `<p class="caption-5 mute">These prices are from the latest update, not from the day of this briefing.</p>` : "";
 
 /* ---------------- the trading day ---------------- */
 const PRE = 540, OPEN = 555, CLOSE = 930;
@@ -116,9 +127,10 @@ function renderDay() {
 /* ---------------- shared pieces ---------------- */
 const spot = (lo, hi, v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100)).toFixed(1);
 const hasRange = (lo, hi, v) => ok(lo) && ok(hi) && ok(v) && hi > lo;
-function rng(label, lo, hi, v, note, d = 2) {
+function rng(label, lo, hi, v, note, d = 2, name = "") {
   if (!hasRange(lo, hi, v)) return "";
-  return `<div class="rng" role="img" aria-label="${esc(label || "Range")}: low ${nf(lo, d)}, high ${nf(hi, d)}, now ${nf(v, d)}">
+  const said = (name || label || "Range") + (note ? `, ${note}` : "");
+  return `<div class="rng" role="img" aria-label="${esc(said)}: low ${nf(lo, d)}, high ${nf(hi, d)}, now ${nf(v, d)}">
     ${label ? `<div class="rng-top"><b class="title-4">${esc(label)}</b><span>${esc(note || "")}</span></div>` : ""}
     <div class="rng-bar"><i style="left:${spot(lo, hi, v)}%"></i></div>
     <div class="rng-ends"><span>${nf(lo, d)}</span><span>${nf(hi, d)}</span></div></div>`;
@@ -128,6 +140,8 @@ function fromHigh(q) {
   const d = ((q.year_high - q.price) / q.year_high) * 100;
   return d < 0.5 ? "At its 52 week high" : `${nf(d, 1)}% below its 52 week high`;
 }
+// Sector bars as a list: each row reads as the name, then the signed move. The bar itself is drawn only.
+const sectorBars = (secs, mx, style = "") => `<ul class="bars" role="list" aria-label="Sector moves, biggest rise first"${style ? ` style="${style}"` : ""}>${secs.map((s) => `<li><span>${esc(s.name)}</span>${dbar(s.pct, mx)}<span class="num ${dir(s.pct)}">${pctH(s.pct)}</span></li>`).join("")}</ul>`;
 const dbar = (v, mx) => `<div class="dbar" aria-hidden="true"><span class="${v >= 0 ? "p" : "n"}" style="width:calc(${((Math.abs(v || 0) / mx) * 50).toFixed(1)}% - 1px)"></span></div>`;
 const flowWho = (f) => f.who === "DII" ? "Domestic funds" : "Foreign investors";
 
@@ -136,11 +150,11 @@ function chips(ids) {
   if (!list.length) return "";
   const total = {}, seen = {};
   list.forEach(([, s]) => (total[s.source] = (total[s.source] || 0) + 1));
-  return `<span class="src"><span class="vh">Sources: </span>${list.map(([id, s]) => {
+  return `<span class="src"><span class="vh">Sources: </span>${list.map(([id, s], i) => {
     seen[s.source] = (seen[s.source] || 0) + 1;
     const label = total[s.source] > 1 ? `${s.source} ${seen[s.source]}` : s.source;
-    return `<button type="button" class="chip" data-id="${esc(id)}" aria-label="${esc(label)}: ${esc(s.title)}">${esc(label)}</button>`;
-  }).join(", ")}</span>`;
+    return `<span class="nw"><button type="button" class="chip" data-id="${esc(id)}" aria-label="${esc(label)}: ${esc(s.title)}">${esc(label)}</button>${i < list.length - 1 ? "," : ""}</span>`;
+  }).join(" ")}</span>`;
 }
 const pts = (list, none = "Nothing notable in today's sources.") => list && list.length
   ? `<ul class="pts">${list.map((p) => `<li class="body-3">${esc(p.text)} ${chips(p.ids)}</li>`).join("")}</ul>`
@@ -159,7 +173,7 @@ function flowHead(fl) {
   if (!dii || !fii) return "Money flows";
   return `Domestic funds ${dii.net >= 0 ? "bought" : "sold"}, foreign investors ${fii.net >= 0 ? "bought" : "sold"}`;
 }
-const sortedSectors = () => (M().sectors || []).filter((s) => ok(s.pct)).sort((a, b) => b.pct - a.pct);
+const sortedSectors = (m = M()) => (m.sectors || []).filter((s) => ok(s.pct)).sort((a, b) => b.pct - a.pct);
 
 function evRow(e, showDay) {
   const tm = toMin(e.time);
@@ -176,7 +190,7 @@ const evList = (evs, showDay, compact) => `<ul class="evs${compact ? " compact" 
 function numCell(label, q, { money = "", d = 2, rupee = false } = {}) {
   if (!q || !ok(q.price)) return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">–</dd><dd class="c flat">Not available</dd></div>`;
   const cls = rupee ? dir(-(q.pct || 0)) : dir(q.pct);
-  return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">${money}${nf(q.price, d)}</dd><dd class="c ${cls}">${pctTxt(q.pct)}</dd></div>`;
+  return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">${money}${nf(q.price, d)}</dd><dd class="c ${cls}">${pctH(q.pct)}</dd></div>`;
 }
 function numbersRow() {
   const big = (q) => (q && q.price >= 1000 ? 0 : 2);
@@ -199,7 +213,7 @@ function topicBlocks() {
       <a class="linkish body-5" href="#news/${esc(sec.id)}">More<span class="vh"> ${esc(sec.title)} news</span></a></div>${items}</section>`;
   });
   return `<section class="topics" aria-labelledby="topicsTitle"><h2 class="heading-5" id="topicsTitle">Headlines by topic</h2>
-    <p class="body-6 mute">Tap a headline to read it on the news page.</p><div class="tgrid">${blocks.join("")}</div></section>`;
+    <p class="body-6 mute">Select a headline to read it on the news page.</p><div class="tgrid">${blocks.join("")}</div></section>`;
 }
 function nextUp() {
   const t = istNow();
@@ -211,11 +225,21 @@ function nextUp() {
 }
 
 /* ---------------- today: the briefing in the reader's order ---------------- */
-const part = (title, sub, body) => `<section class="part"><div class="part-side"><h3 class="title-1">${esc(title)}</h3>${sub ? `<p class="caption-5 mute">${esc(sub)}</p>` : ""}</div><div class="part-body">${body}</div></section>`;
+const slug = (t) => "p-" + t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// Long sections (Companies, World) can be hidden; the choice holds while the page is open.
+const folded = new Set();
+const foldBtn = (id, title) => `<button type="button" class="btn-line fold" data-fold="${id}">${folded.has(id) ? "Show" : "Hide"}<span class="vh"> ${esc(title.toLowerCase())}</span></button>`;
+const part = (title, sub, body, fold = false) => {
+  const id = slug(title);
+  const head = `<h3 class="title-1" id="${id}-h" tabindex="-1">${esc(title)}</h3>${sub ? `<p class="caption-5 mute">${esc(sub)}</p>` : ""}`;
+  return `<section class="part" id="${id}" data-toc="${esc(title)}"><div class="part-side${fold ? " has-fold" : ""}">${fold ? `<div>${head}</div>${foldBtn(id, title)}` : head}</div><div class="part-body" id="${id}-b"${fold && folded.has(id) ? " hidden" : ""}>${body}</div></section>`;
+};
 const block = (title, body) => `<div><h4 class="title-3 sub-h">${esc(title)}</h4>${body}</div>`;
 
 function lastSessionPart(x, k) {
-  const n = idx("NIFTY 50");
+  const m = BM();
+  if (m.saved) k = "after";
+  const n = (m.indices || {})["NIFTY 50"];
   const prose = x && x.market ? `<div class="prose"><h4 class="title-2">${esc(x.market.title || "The market")}</h4>${(x.market.paragraphs || []).map((p) => `<p class="body-3">${esc(p)}</p>`).join("")}</div>` : "";
   let figs = "";
   if (n) {
@@ -225,17 +249,17 @@ function lastSessionPart(x, k) {
       <div class="split"><span class="a" style="flex:${n.advances}"></span><span class="b" style="flex:${n.declines}"></span></div></div>`;
     figs = `<div class="stack">${rng("Nifty day range", n.low, n.high, n.price, `${nf(n.price)} ${k === "open" ? "now" : "close"}`)}${rng("Nifty 52 week range", n.year_low, n.year_high, n.price, fromHigh(n))}${breadth}</div>`;
   }
-  const secs = sortedSectors();
+  const secs = sortedSectors(m);
   const mx = Math.max(0.5, ...secs.map((s) => Math.abs(s.pct)));
-  const bars = secs.length ? `<div><h4 class="title-3 sub-h">${esc(sectorHead(secs))}</h4><div class="bars">${secs.map((s) => `<span>${esc(s.name)}</span>${dbar(s.pct, mx)}<span class="num ${dir(s.pct)}">${pctTxt(s.pct)}</span>`).join("")}</div></div>`
-    : `<p class="body-6 mute">Sector data is not available right now.</p>`;
-  const ls = lastSession();
+  const bars = secs.length ? `<div><h4 class="title-3 sub-h">${esc(sectorHead(secs))}</h4>${sectorBars(secs, mx)}</div>`
+    : `<p class="body-6 mute">${m.saved ? "Sector moves were not saved with this briefing. The latest briefing has them." : "Sector data is not available right now."}</p>`;
+  const ls = lastSession(m);
   return part(k === "open" ? "This session" : "Last session", ls ? `${dayTxt(ls, { weekday: "long", day: "numeric", month: "short" })}, NSE` : "NSE", prose + `<div class="cols">${figs}${bars}</div>`);
 }
 function expectPart(x) {
   const t = istNow();
   const nx = nextTrading(t.iso, holidays());
-  const evs = cal().filter((e) => e.date >= t.iso && e.date <= nx && !isSme(e));
+  const evs = cal().filter((e) => e.date >= t.iso && e.date <= nx && !["ipo", "results", "corporate"].includes(e.kind));
   const label = nx === addDays(t.iso, 1) ? "On the calendar today and tomorrow" : `On the calendar until ${istFmt(noon(nx), { weekday: "long" })}`;
   return part("What to expect", "", (x ? block("What to watch", pts(x.watch)) : "")
     + block(label, evs.length ? evList(evs.slice(0, 8), true) + (evs.length > 8 ? `<p class="more"><a class="linkish" href="#calendar">${evs.length - 8} more on the calendar</a></p>` : "")
@@ -243,18 +267,24 @@ function expectPart(x) {
 }
 function chainsPart(x) {
   if (!x || !(x.chains || []).length) return "";
-  return part("Cause and effect", "How events can reach Indian markets", x.chains.map((c) => `<div class="chain"><div class="steps">
+  const full = x.chains.filter((c) => (c.cause || "").trim() && (c.effect || "").trim());
+  if (!full.length) return "";
+  return part("Cause and effect", "How events can reach Indian markets", full.map((c) => {
+    const india = (c.india_impact || "").trim();
+    return `<div class="chain"><div class="steps${india ? "" : " two"}">
     <div class="step"><b>Cause</b><p class="body-3">${esc(c.cause)}</p></div>
     <div class="step"><b>Effect</b><p class="body-3">${esc(c.effect)}</p></div>
-    <div class="step india"><b>For India</b><p class="body-3">${esc(c.india_impact)}</p></div></div>${chips(c.ids)}</div>`).join(""));
+    ${india ? `<div class="step india"><b>For India</b><p class="body-3">${esc(india)}</p></div>` : ""}</div>${chips(c.ids)}</div>`;
+  }).join(""));
 }
 function flowsPart(x) {
-  const fl = M().flows || [];
+  const m = BM();
+  const fl = m.flows || [];
   const mx = Math.max(1, ...fl.map((f) => Math.abs(f.net || 0)));
   const flows = fl.length ? `<div class="flows">${fl.map((f) => `<div><div class="flow-top"><span class="title-4">${flowWho(f)}</span><span class="num ${dir(f.net)}">${f.net >= 0 ? "+" : "−"}₹${nf(Math.abs(f.net), 0)} cr</span></div>
       ${dbar(f.net, mx)}<p class="caption-5 mute">Bought ₹${nf(f.buy, 0)} cr, sold ₹${nf(f.sell, 0)} cr</p></div>`).join("")}</div>`
-    : `<p class="body-6 mute">Flow data is not available right now.</p>`;
-  const v = idx("INDIA VIX");
+    : `<p class="body-6 mute">${m.saved ? "Fund flows were not saved with this briefing." : "Flow data is not available right now."}</p>`;
+  const v = (m.indices || {})["INDIA VIX"];
   const vix = v && ok(v.price) ? rng(`India VIX at ${nf(v.price)}`, v.year_low, v.year_high, v.price, "52 week range") || `<p class="body-6">India VIX is at ${nf(v.price)} (${pctTxt(v.pct)}).</p>` : "";
   const d = fl[0] && parseTrade(fl[0].date);
   return part("Sentiment and flows", d ? `Cash market, ${dayTxt(d.iso)}` : "", (x ? block("What's driving markets", pts(x.drivers)) : "")
@@ -266,7 +296,7 @@ function companiesPart(x) {
   const ipo = cal().filter((e) => e.kind === "ipo" && !isSme(e) && e.date >= t.iso && e.date <= addDays(t.iso, 7));
   return part("Companies", "", (x ? pts(x.corporate) : "") + `<div class="cols">
     ${block("Results in the next three weeks", res.length ? evList(res.slice(0, 6), true, true) : `<p class="body-6 mute">No Nifty 500 company has a results board meeting in the next three weeks.</p>`)}
-    ${block("IPOs this week", ipo.length ? evList(ipo.slice(0, 6), true, true) : `<p class="body-6 mute">No mainboard IPO opens or closes this week.</p>`)}</div>`);
+    ${block("IPOs this week", ipo.length ? evList(ipo.slice(0, 6), true, true) : `<p class="body-6 mute">No mainboard IPO opens or closes this week.</p>`)}</div>`, true);
 }
 function policyPart(x) {
   const t = istNow();
@@ -276,21 +306,22 @@ function policyPart(x) {
 function worldTable(names) {
   const rows = names.map((n) => glob(n) || com(n)).filter(Boolean);
   if (!rows.length) return "";
-  return `<div class="scroll" tabindex="0" role="region" aria-label="World markets and commodities"><table class="tbl"><thead><tr><th>Market</th><th>Last</th><th>Day</th><th class="lo">1 week</th></tr></thead>
-    <tbody>${rows.map((q) => `<tr><td>${esc(q.name)}${q.unit && q.unit !== "₹" ? `<span class="sm">${esc(q.unit)}</span>` : q.region ? `<span class="sm">${esc(q.region)}</span>` : ""}</td><td>${nf(q.price)}</td><td class="${dir(q.pct)}">${pctTxt(q.pct)}</td><td class="lo ${dir(q.week_pct)}">${pctTxt(q.week_pct)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="scroll" tabindex="0" role="region" aria-label="World markets and commodities"><table class="tbl"><thead><tr><th scope="col">Market</th><th scope="col">Last</th><th scope="col">Day</th><th scope="col" class="lo">1 week</th></tr></thead>
+    <tbody>${rows.map((q) => `<tr><th scope="row">${esc(q.name)}${q.unit && q.unit !== "₹" ? `<span class="sm">${esc(q.unit)}</span>` : q.region ? `<span class="sm">${esc(q.region)}</span>` : ""}</th><td>${nf(q.price)}</td><td class="${dir(q.pct)}">${pctH(q.pct)}</td><td class="lo ${dir(q.week_pct)}">${pctH(q.week_pct)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function worldPart(x) {
   const regions = x && (x.world || []).length ? `<div class="cols">${x.world.map((w) => block(w.region, pts(w.points))).join("")}</div>` : "";
   const commod = x && (x.commodities || []).length ? block("Bullion, oil and metals", pts(x.commodities)) : "";
-  return part("World and bullion", "", regions + commod + worldTable(["Dow Jones", "S&P 500", "Nasdaq", "FTSE 100", "DAX", "Nikkei 225", "Hang Seng", "Gold", "Silver", "Brent crude"]));
+  return part("World and bullion", "", regions + commod + worldTable(["Dow Jones", "S&P 500", "Nasdaq", "FTSE 100", "DAX", "Nikkei 225", "Hang Seng", "Gold", "Silver", "Brent crude"]) + liveNote(), true);
 }
 const rupeeCls = (v) => dir(-(v || 0));
+const fxLegend = () => `<p class="legend caption-4"><span class="down"><i class="ar u" aria-hidden="true"></i>Red: the currency got dearer, the rupee weakened</span><span class="up"><i class="ar d" aria-hidden="true"></i>Green: the currency got cheaper, the rupee strengthened</span></p>`;
 function rupeeMini() {
   const rows = ["USD", "EUR", "GBP", "JPY", "AED"].map(fxr).filter(Boolean);
   if (!rows.length) return part("The rupee", "", `<p class="body-6 mute">Currency rates are not available right now.</p>`);
-  return part("The rupee", "Rupees per unit", `<div class="scroll" tabindex="0" role="region" aria-label="Rupee against major currencies"><table class="tbl"><thead><tr><th>Currency</th><th>Rupees</th><th>Day</th><th>1 week</th><th class="lo">1 year</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr><td>${esc(r.name)}${r.unit > 1 ? `<span class="sm">per ${r.unit}</span>` : ""}</td><td>₹${nf(r.price)}</td><td class="${rupeeCls(r.pct)}">${pctTxt(r.pct)}</td><td class="${rupeeCls(r.week_pct)}">${pctTxt(r.week_pct)}</td><td class="lo ${rupeeCls(r.year_pct)}">${pctTxt(r.year_pct)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="caption-5 mute">A rise means the currency got dearer, so it shows in red: the rupee lost ground. <a class="linkish" href="#rupee">Open the rupee page</a></p>`);
+  return part("The rupee", "Rupees per unit", `<div class="scroll" tabindex="0" role="region" aria-label="Rupee against major currencies"><table class="tbl"><thead><tr><th scope="col">Currency</th><th scope="col">Rupees</th><th scope="col">Day</th><th scope="col">1 week</th><th scope="col" class="lo">1 year</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.name)}${r.unit > 1 ? `<span class="sm">per ${r.unit}</span>` : ""}</th><td>₹${nf(r.price)}</td><td class="${rupeeCls(r.pct)}">${pctH(r.pct)}</td><td class="${rupeeCls(r.week_pct)}">${pctH(r.week_pct)}</td><td class="lo ${rupeeCls(r.year_pct)}">${pctH(r.year_pct)}</td></tr>`).join("")}</tbody></table></div>
+    ${fxLegend()}<p class="caption-5 mute"><a class="linkish" href="#rupee">Open the rupee page</a></p>${liveNote()}`);
 }
 function comingPart() {
   const t = istNow();
@@ -298,9 +329,17 @@ function comingPart() {
   return part("Coming up", "Big events in the next seven days", (evs.length ? evList(evs.slice(0, 10), true) : `<p class="body-6 mute">No big event in the next seven days.</p>`)
     + `<p class="more"><a class="linkish" href="#calendar">Open the full calendar</a></p>`);
 }
+// Words the AI wrote for this briefing, for a reading time at 220 words a minute.
+function briefWords(o) {
+  if (typeof o === "string") return o.split(/\s+/).filter(Boolean).length;
+  if (Array.isArray(o)) return o.reduce((n, v) => n + briefWords(v), 0);
+  if (o && typeof o === "object") return Object.entries(o).reduce((n, [k, v]) => n + (k === "ids" ? 0 : briefWords(v)), 0);
+  return 0;
+}
 function byline(b) {
   const n = Object.keys(b.stories || {}).length;
-  return `${b.mode === "morning" ? "Morning briefing, before the market opens" : "Evening briefing, after the close"}. Written ${istFmt(b.generated_at, LONG)} by ${MODEL_NAMES[b.model] || b.model}${n ? ` from ${n} linked stories` : ""}.`;
+  const mins = Math.max(1, Math.ceil(briefWords(b.brief) / 220));
+  return `${b.mode === "morning" ? "Morning briefing, before the market opens" : "Evening briefing, after the close"}. Written ${istFmt(b.generated_at, LONG)} by ${MODEL_NAMES[b.model] || b.model}${n ? ` from ${n} linked stories` : ""}. About ${mins} ${mins === 1 ? "minute" : "minutes"} to read.`;
 }
 function renderToday() {
   const k = modeAt().key;
@@ -316,12 +355,78 @@ function renderToday() {
       <p class="body-6 mute">The morning summary arrives after 7 am and the evening one after 4 pm. Prices, headlines and the calendar are live.</p></section>`;
   h += `<div class="top2">${sum}${nextUp()}</div>${topicBlocks()}`;
   const list = D.briefings || [];
-  const pick = list.length ? `<label class="sel"><span class="vh">Choose a briefing</span><select id="arch">${list.map((b) => `<option value="${esc(b.file)}"${b.file === briefFile ? " selected" : ""}>${esc(dayTxt(b.date))}, ${b.mode === "morning" ? "morning" : "evening"} briefing</option>`).join("")}</select><svg class="i" aria-hidden="true"><use href="#i-caret"/></svg></label>` : "";
+  const pick = list.length ? `<label class="sel"><span class="vh">Choose a briefing</span><select id="arch">${list.map((b) => `<option value="${esc(b.file)}"${b.file === briefFile ? " selected" : ""}>${esc(dayTxt(b.date))}, ${b.mode === "morning" ? "morning" : "evening"}</option>`).join("")}</select><svg class="i" aria-hidden="true"><use href="#i-caret"/></svg></label>` : "";
   h += `<header class="brief-head" id="fullBrief" tabindex="-1"><div class="brief-meta"><h2 class="heading-4">Full briefing</h2>${pick}</div>
     <p class="caption-5 mute">${x ? esc(byline(B)) : "The morning briefing arrives after 7 am and the evening one after 4 pm."}</p></header>`;
-  h += lastSessionPart(x, k) + expectPart(x) + chainsPart(x) + flowsPart(x) + companiesPart(x) + policyPart(x) + worldPart(x) + rupeeMini() + comingPart();
-  if (x && (x.followups || []).length) h += part("Following up", "From the last briefing", pts(x.followups));
+  let parts = lastSessionPart(x, k) + expectPart(x) + chainsPart(x) + flowsPart(x) + companiesPart(x) + policyPart(x) + worldPart(x) + rupeeMini() + comingPart();
+  if (x && (x.followups || []).length) parts += part("Following up", "From the last briefing", pts(x.followups));
+  h += `<div class="brief-grid"><nav class="toc" aria-label="Sections of the briefing"><ul id="tocList"></ul></nav><div class="brief-parts">${parts}</div></div>`;
   $("v-today").innerHTML = h;
+  wireToc();
+  glossary($("v-today"));
+  placeTips();
+}
+
+// Plain meanings for a few market terms, attached to the first place each appears on Today.
+const GLOSS = [
+  ["bps", /\b(bps|basis points?)\b/i, "Basis points. One basis point is 0.01 percentage point, so 25 bps is 0.25%."],
+  ["fii", /\b(FIIs?|FPIs?)\b/, "Foreign institutional investors: overseas funds that buy and sell Indian shares. Also called FPIs."],
+  ["dii", /\bDIIs?\b/, "Domestic institutional investors: Indian mutual funds, insurers, banks and pension funds."],
+  ["w52", /\b52[\s-]?(week|wk)s?\b/i, "52 week range: the lowest and highest price over the past year."],
+];
+function glossary(root) {
+  if (!root) return;
+  const skip = "button, a, h1, h2, h3, h4, th, select, summary, nav, .gl, .vh, .scroll, [role=img], [aria-hidden=true]";
+  for (const [key, re, text] of GLOSS) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => n.parentElement.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const m = re.exec(n.nodeValue);
+      if (!m) continue;
+      const word = n.splitText(m.index);
+      word.splitText(m[0].length);
+      const gl = document.createElement("span");
+      gl.className = "gl";
+      gl.innerHTML = `<button type="button" class="term" aria-describedby="tip-${key}">${esc(m[0])}</button><span class="tip" id="tip-${key}" role="tooltip">${esc(text)}</span>`;
+      word.replaceWith(gl);
+      break;
+    }
+  }
+}
+// Keep each tip inside the screen, so it never causes sideways scrolling. The position comes from the
+// term's own box and the text size zoom on main, so it does not matter whether the tip is showing.
+function placeTip(gl) {
+  const tip = gl && gl.querySelector(".tip");
+  const box = gl && gl.getClientRects()[0];
+  if (!tip || !box) return;
+  const z = parseFloat(getComputedStyle($("main")).zoom) || 1; // CSS pixels to screen pixels
+  const vw = document.documentElement.clientWidth;
+  const w = Math.min(280, (vw - 32) / z);
+  const over = box.left + w * z - (vw - 16);
+  tip.style.maxWidth = `${w}px`;
+  tip.style.left = over > 0 ? `${-Math.min(over, box.left - 16) / z}px` : "0px";
+}
+const placeTips = () => document.querySelectorAll(".gl").forEach(placeTip);
+let tipFrame = 0;
+addEventListener("resize", () => { cancelAnimationFrame(tipFrame); tipFrame = requestAnimationFrame(placeTips); });
+if (document.fonts) document.fonts.ready.then(placeTips);
+
+// Contents for the full briefing: a sticky list on wide screens, a row of buttons on phones.
+let tocObs = null;
+function wireToc() {
+  if (tocObs) tocObs.disconnect();
+  const list = $("tocList");
+  if (!list) return;
+  const secs = [...document.querySelectorAll("#v-today .part")];
+  list.innerHTML = secs.map((s) => `<li><button type="button" data-jump="${esc(s.id)}">${esc(s.dataset.toc)}</button></li>`).join("");
+  const seen = new Map();
+  tocObs = new IntersectionObserver((ents) => {
+    ents.forEach((en) => seen.set(en.target.id, en.isIntersecting));
+    const cur = secs.find((s) => seen.get(s.id));
+    list.querySelectorAll("button").forEach((b) => {
+      if (cur && b.dataset.jump === cur.id) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
+  }, { rootMargin: "-96px 0px -55% 0px" });
+  secs.forEach((s) => tocObs.observe(s));
 }
 
 /* ---------------- calendar ---------------- */
@@ -384,18 +489,18 @@ function renderRupee() {
     }
   }
   v.innerHTML = `<div class="vhead"><h2 class="heading-4">The rupee</h2><p class="fx-lead">${lead.join(" ")}</p>
-      <p class="caption-5 mute">Rupees per unit of each currency. A rise means that currency got dearer, so it shows in red: the rupee lost ground. On the range bars the rupee is strongest on the left.</p></div>
+      <p class="caption-5 mute">Rupees per unit of each currency. On the range bars the rupee is strongest on the left.</p>${fxLegend()}</div>
     <div class="scroll" tabindex="0" role="region" aria-label="Rupee against seven currencies"><table class="tbl">
-      <thead><tr><th>Currency</th><th>Rupees</th><th>Day</th><th>1 week</th><th class="lo">1 month</th><th class="lo">1 year</th><th class="lo">52 week range</th><th class="lo txt">Source</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><td>${esc(r.name)}<span class="sm">${r.unit > 1 ? `per ${r.unit}, ` : ""}${esc(r.code)}</span></td><td>₹${nf(r.price)}</td>
-        <td class="${rupeeCls(r.pct)}">${pctTxt(r.pct)}</td><td class="${rupeeCls(r.week_pct)}">${pctTxt(r.week_pct)}</td><td class="lo ${rupeeCls(r.month_pct)}">${pctTxt(r.month_pct)}</td><td class="lo ${rupeeCls(r.year_pct)}">${pctTxt(r.year_pct)}</td>
-        <td class="lo rcell">${rng("", r.year_low, r.year_high, r.price, "") || "–"}</td><td class="lo txt caption-5">${esc(r.source)}</td></tr>`).join("")}</tbody></table></div>
+      <thead><tr><th scope="col">Currency</th><th scope="col">Rupees</th><th scope="col">Day</th><th scope="col">1 week</th><th scope="col" class="lo">1 month</th><th scope="col" class="lo">1 year</th><th scope="col" class="lo">52 week range</th><th scope="col" class="lo txt">Source</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.name)}<span class="sm">${r.unit > 1 ? `per ${r.unit}, ` : ""}${esc(r.code)}</span></th><td>₹${nf(r.price)}</td>
+        <td class="${rupeeCls(r.pct)}">${pctH(r.pct)}</td><td class="${rupeeCls(r.week_pct)}">${pctH(r.week_pct)}</td><td class="lo ${rupeeCls(r.month_pct)}">${pctH(r.month_pct)}</td><td class="lo ${rupeeCls(r.year_pct)}">${pctH(r.year_pct)}</td>
+        <td class="lo rcell">${rng("", r.year_low, r.year_high, r.price, "", 2, "52 week range") || "–"}</td><td class="lo txt caption-5">${esc(r.source)}</td></tr>`).join("")}</tbody></table></div>
     <p class="caption-5 mute" style="margin-top:16px">Business Insider for live rates, the European Central Bank's daily reference rates (via Frankfurter) for history. The UAE dirham is pegged at 3.6725 to the dollar, so its rate follows the dollar.</p>`;
 }
 
 /* ---------------- prices ---------------- */
-const td = (v, cls = "") => `<td class="${cls} ${dir(v)}">${pctTxt(v)}</td>`;
-const rcell = (lo, hi, v, cls = "") => `<td class="rcell ${cls}">${rng("", lo, hi, v, "") || "–"}</td>`;
+const td = (v, cls = "") => `<td class="${cls} ${dir(v)}">${pctH(v)}</td>`;
+const rcell = (lo, hi, v, cls = "", name = "") => `<td class="rcell ${cls}">${rng("", lo, hi, v, "", 2, name) || "–"}</td>`;
 const verb = (q) => !q || !ok(q.pct) ? "" : !q.pct ? `${q.name} flat` : `${q.name} ${q.pct > 0 ? "up" : "down"} ${nf(Math.abs(q.pct))}%`;
 const table = (label, head, body) => `<div class="scroll" tabindex="0" role="region" aria-label="${esc(label)}"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 function renderPrices() {
@@ -414,18 +519,18 @@ function renderPrices() {
   $("v-prices").innerHTML = `<div class="vhead"><h2 class="heading-4">Prices</h2>
       <p class="body-6 mute">Indian indices from NSE${st ? ` for the session of ${esc(dayTxt(st.iso))}${st.min != null ? `, ${ampm(st.min)}` : ""}` : ""}. World markets and commodities as last reported. The magenta dot marks the current level between the low and the high.</p></div>
     <section class="p-sec"><h3 class="heading-6">${esc(ixHead)}</h3><p class="caption-5 mute">Indian indices</p>
-      ${table("Indian indices", `<th>Index</th><th>Last</th><th class="lo">Change</th><th>Day</th><th class="lo">Day range</th><th class="lo">52 week range</th><th class="lo">1 week</th><th>1 month</th><th class="lo">1 year</th><th class="lo">P/E</th>`,
-        ix.map((q) => `<tr><td>${esc(q.name)}</td><td>${nf(q.price)}</td><td class="lo ${dir(q.change)}">${sign(q.change)}</td>${td(q.pct)}${rcell(q.low, q.high, q.price, "lo")}${rcell(q.year_low, q.year_high, q.price, "lo")}${td(q.week_pct, "lo")}${td(q.month_pct)}${td(q.year_pct, "lo")}<td class="lo">${q.pe ? nf(q.pe, 1) : "–"}</td></tr>`).join(""))}</section>
+      ${table("Indian indices", `<th scope="col">Index</th><th scope="col">Last</th><th scope="col" class="lo">Change</th><th scope="col">Day</th><th scope="col" class="lo">Day range</th><th scope="col" class="lo">52 week range</th><th scope="col" class="lo">1 week</th><th scope="col">1 month</th><th scope="col" class="lo">1 year</th><th scope="col" class="lo">P/E</th>`,
+        ix.map((q) => `<tr><th scope="row">${esc(q.name)}</th><td>${nf(q.price)}</td><td class="lo ${dir(q.change)}">${sign(q.change)}</td>${td(q.pct)}${rcell(q.low, q.high, q.price, "lo", "Day range")}${rcell(q.year_low, q.year_high, q.price, "lo", "52 week range")}${td(q.week_pct, "lo")}${td(q.month_pct)}${td(q.year_pct, "lo")}<td class="lo">${q.pe ? nf(q.pe, 1) : "–"}</td></tr>`).join(""))}</section>
     <section class="p-sec"><h3 class="heading-6">${esc(sectorHead(secs))}</h3><p class="caption-5 mute">Sector indices, sorted by the day's move</p>
-      ${table("Sector indices", `<th>Sector</th><th>Last</th><th>Day</th><th class="lo">1 week</th><th>1 month</th><th class="lo">1 year</th><th class="lo">52 week range</th><th class="lo">P/E</th>`,
-        secs.map((s) => `<tr><td>${esc(s.name)}</td><td>${nf(s.price)}</td>${td(s.pct)}${td(s.week_pct, "lo")}${td(s.month_pct)}${td(s.year_pct, "lo")}${rcell(s.year_low, s.year_high, s.price, "lo")}<td class="lo">${s.pe ? nf(s.pe, 1) : "–"}</td></tr>`).join("") || `<tr><td colspan="8">No sector data right now.</td></tr>`)}
-      ${secs.length ? `<div class="bars" style="margin-top:24px;max-width:560px">${secs.map((s) => `<span>${esc(s.name)}</span>${dbar(s.pct, mx)}<span class="num ${dir(s.pct)}">${pctTxt(s.pct)}</span>`).join("")}</div>` : ""}</section>
+      ${table("Sector indices", `<th scope="col">Sector</th><th scope="col">Last</th><th scope="col">Day</th><th scope="col" class="lo">1 week</th><th scope="col">1 month</th><th scope="col" class="lo">1 year</th><th scope="col" class="lo">52 week range</th><th scope="col" class="lo">P/E</th>`,
+        secs.map((s) => `<tr><th scope="row">${esc(s.name)}</th><td>${nf(s.price)}</td>${td(s.pct)}${td(s.week_pct, "lo")}${td(s.month_pct)}${td(s.year_pct, "lo")}${rcell(s.year_low, s.year_high, s.price, "lo", "52 week range")}<td class="lo">${s.pe ? nf(s.pe, 1) : "–"}</td></tr>`).join("") || `<tr><td colspan="8">No sector data right now.</td></tr>`)}
+      ${secs.length ? `${sectorBars(secs, mx, "margin-top:24px;max-width:560px")}` : ""}</section>
     <section class="p-sec"><h3 class="heading-6">${esc(flowHead(fl))}</h3><p class="caption-5 mute">Institutional money in the cash market${fl[0] && parseTrade(fl[0].date) ? `, ${esc(dayTxt(parseTrade(fl[0].date).iso))}` : ""}. Figures in ₹ crore.</p>
-      ${fl.length ? table("Institutional flows", `<th>Who</th><th>Bought</th><th>Sold</th><th>Net</th>`, fl.map((f) => `<tr><td>${flowWho(f)}<span class="sm">${f.who === "DII" ? "DII" : "FII and FPI"}</span></td><td>${nf(f.buy, 0)}</td><td>${nf(f.sell, 0)}</td><td class="${dir(f.net)}">${sign(f.net, 0)}</td></tr>`).join("")) : `<p class="body-6 mute">No flow data right now.</p>`}</section>
+      ${fl.length ? table("Institutional flows", `<th scope="col">Who</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net</th>`, fl.map((f) => `<tr><th scope="row">${flowWho(f)}<span class="sm">${f.who === "DII" ? "DII" : "FII and FPI"}</span></th><td>${nf(f.buy, 0)}</td><td>${nf(f.sell, 0)}</td><td class="${dir(f.net)}">${sign(f.net, 0)}</td></tr>`).join("")) : `<p class="body-6 mute">No flow data right now.</p>`}</section>
     <section class="p-sec"><h3 class="heading-6">${gl.length ? `${gl.filter((q) => q.pct > 0).length} of ${gl.length} world indices rose` : "World markets"}</h3><p class="caption-5 mute">World markets, last close or live level</p>
-      ${table("World markets", `<th>Index</th><th class="lo txt">Region</th><th>Last</th><th>Day</th><th class="lo">1 week</th><th>1 month</th>`, gl.map((q) => `<tr><td>${esc(q.name)}</td><td class="lo txt">${esc(q.region || "")}</td><td>${nf(q.price)}</td>${td(q.pct)}${td(q.week_pct, "lo")}${td(q.month_pct)}</tr>`).join(""))}</section>
+      ${table("World markets", `<th scope="col">Index</th><th scope="col" class="lo txt">Region</th><th scope="col">Last</th><th scope="col">Day</th><th scope="col" class="lo">1 week</th><th scope="col">1 month</th>`, gl.map((q) => `<tr><th scope="row">${esc(q.name)}</th><td class="lo txt">${esc(q.region || "")}</td><td>${nf(q.price)}</td>${td(q.pct)}${td(q.week_pct, "lo")}${td(q.month_pct)}</tr>`).join(""))}</section>
     <section class="p-sec"><h3 class="heading-6">${esc([verb(c("Gold")), verb(c("Brent crude"))].filter(Boolean).join(", ") || "Commodities")}</h3><p class="caption-5 mute">Commodities and crypto. Gold and silver are international prices in US dollars per ounce.</p>
-      ${table("Commodities", `<th>Name</th><th class="lo txt">Unit</th><th>Last</th><th class="lo">Change</th><th>Day</th>`, cm.filter((q) => q.name !== "USD/INR").map((q) => `<tr><td>${esc(q.name)}</td><td class="lo txt">${esc(q.unit || "")}</td><td>${nf(q.price)}</td><td class="lo ${dir(q.change)}">${sign(q.change)}</td>${td(q.pct)}</tr>`).join(""))}</section>`;
+      ${table("Commodities", `<th scope="col">Name</th><th scope="col" class="lo txt">Unit</th><th scope="col">Last</th><th scope="col" class="lo">Change</th><th scope="col">Day</th>`, cm.filter((q) => q.name !== "USD/INR").map((q) => `<tr><th scope="row">${esc(q.name)}</th><td class="lo txt">${esc(q.unit || "")}</td><td>${nf(q.price)}</td><td class="lo ${dir(q.change)}">${sign(q.change)}</td>${td(q.pct)}</tr>`).join(""))}</section>`;
 }
 
 /* ---------------- news ---------------- */
@@ -519,7 +624,7 @@ function exHTML(s, mode) {
     h += `<h3 class="title-3">What happened</h3>${(e.what || []).map((p) => `<p class="body-3">${esc(p)}</p>`).join("")}`;
     if (e.why) h += `<h3 class="title-3">Why it matters</h3><p class="body-3">${esc(e.why)}</p>`;
     if (e.impact) h += `<div class="impact"><h3 class="title-3">Market impact</h3><p class="body-3">${esc(e.impact)}</p></div>`;
-    if (e.numbers && e.numbers.length) h += `<h3 class="title-3">Key numbers</h3><ul class="nums">${e.numbers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    if (e.numbers && e.numbers.length) h += `<h3 class="title-3">Key numbers</h3><ul class="ex-nums">${e.numbers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
     h += `<p class="caption-5 mute">AI explainer written from the ${esc(e.from || "article")}${e.via ? ` (${esc(e.via)})` : ""}.</p>`;
   } else {
     h += `<p class="body-3">${esc(s.summary || "")}</p><p class="caption-5 mute">No AI explainer for this story. Explainers are written for the most important stories in each briefing.</p>`;
@@ -646,8 +751,9 @@ function idb(mode, fn) {
   });
 }
 const getDeviceKey = () => idb("readonly", (s) => s.get("device")).catch(() => null);
-const saveDeviceKey = (o) => idb("readwrite", (s) => s.put({ id: kid(o), key: keys[kid(o)] }, "device")).catch(() => null);
-const forgetDeviceKey = () => idb("readwrite", (s) => s.delete("device")).catch(() => null);
+const deviceFlag = (on) => { try { if (on) localStorage.setItem("nd-device", "1"); else localStorage.removeItem("nd-device"); } catch (e) { /* storage blocked */ } };
+const saveDeviceKey = (o) => idb("readwrite", (s) => s.put({ id: kid(o), key: keys[kid(o)] }, "device")).then(() => deviceFlag(true)).catch(() => null);
+const forgetDeviceKey = () => { deviceFlag(false); return idb("readwrite", (s) => s.delete("device")).catch(() => null); };
 function oldPassword() {
   try {
     const l = localStorage.getItem(OLD_PW), s = sessionStorage.getItem(OLD_PW);
@@ -658,7 +764,18 @@ function dropOldPassword() { try { localStorage.removeItem(OLD_PW); sessionStora
 const pageParts = () => document.querySelectorAll("body > .skip, body > .top, body > .day, body > .nav, body > main, body > .foot");
 
 let capsOn = false;
+let lockRaw = null, lockOpen = false;
+function hideLock() {
+  lockOpen = false;
+  $("lock").hidden = true;
+  pageParts().forEach((el) => (el.inert = false));
+  document.documentElement.classList.remove("gate");
+}
+// The lock can open before the data arrives (gate.js); the form waits for it.
 function showLock(raw) {
+  if (raw) lockRaw = raw;
+  if (lockOpen) return;
+  lockOpen = true;
   const m = modeAt();
   $("lockMode").textContent = `${m.title}. ${m.sub}`;
   pageParts().forEach((el) => (el.inert = true));
@@ -669,6 +786,8 @@ function showLock(raw) {
     e.preventDefault();
     const typed = $("pw").value.trim();
     if (!typed) { err("Type your password first."); $("pw").focus(); return; }
+    const raw = lockRaw;
+    if (!raw) { err("The page is still loading. Try again in a moment."); return; }
     err("");
     $("unlock").disabled = true;
     $("unlock").textContent = "Unlocking…";
@@ -700,8 +819,7 @@ function showLock(raw) {
     if ($("remember").checked) await saveDeviceKey(raw);
     dropOldPassword();
     $("pw").value = "";
-    $("lock").hidden = true;
-    pageParts().forEach((el) => (el.inert = false));
+    hideLock();
     boot();
   };
 }
@@ -789,14 +907,17 @@ async function refresh() {
 
 async function start() {
   renderDay();
+  const gated = document.documentElement.classList.contains("gate");
+  if (gated) showLock();
   let raw;
   try {
     raw = await fetchRaw("data/latest.json");
   } catch (e) {
+    if (gated) $("lockErr").textContent = "Couldn't load the news. Check your connection, then refresh the page.";
     $("v-today").innerHTML = `<div class="empty"><h2 class="heading-6">Couldn't load the news</h2><p class="body-6 mute">Check your connection, then refresh the page.</p></div>`;
     return;
   }
-  if (raw.locked !== 1) { D = raw; boot(); return; }
+  if (raw.locked !== 1) { hideLock(); D = raw; boot(); return; }
   $("lockBtn").hidden = false;
   const rec = await getDeviceKey();
   if (rec && rec.key && rec.id === kid(raw)) keys[rec.id] = rec.key;
@@ -805,7 +926,7 @@ async function start() {
   try { D = await unseal(raw); } catch (e) { D = null; }
   if (D && old && !rec && old.keep) await saveDeviceKey(raw);
   dropOldPassword();
-  if (D) { boot(); return; }
+  if (D) { if (rec) deviceFlag(true); hideLock(); boot(); return; }
   if (rec) await forgetDeviceKey();
   delete keys[kid(raw)];
   PW = null;
@@ -814,6 +935,24 @@ async function start() {
 
 /* ---------------- events ---------------- */
 document.addEventListener("click", (e) => {
+  // Skip to content moves focus to the page in view. Following its #main link would change the
+  // address, which the router reads as Today, so it is handled here instead.
+  if (e.target.closest(".skip")) {
+    e.preventDefault();
+    scrollTo({ top: Math.max(0, $("main").getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 64 : 8)), behavior: "auto" });
+    $("main").focus({ preventScroll: true });
+    return;
+  }
+  // The menu item for the page already open takes you back to its top.
+  const navA = e.target.closest(".nav a, a.brand");
+  if (navA && D) {
+    const h = navA.getAttribute("href");
+    if (h === location.hash || (h === "#today" && !location.hash && S.view === "today")) {
+      e.preventDefault();
+      scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" });
+      return;
+    }
+  }
   const chip = e.target.closest(".chip, .hot-item");
   if (chip) { openSheet(chip.dataset.id); return; }
   if (e.target.closest(".x")) { $("sheet").close(); return; }
@@ -834,12 +973,35 @@ document.addEventListener("click", (e) => {
     location.hash = `#news/${S.sec}`;
     return;
   }
+  const fb = e.target.closest("[data-fold]");
+  if (fb) {
+    const id = fb.dataset.fold, body = $(`${id}-b`);
+    if (folded.has(id)) folded.delete(id); else folded.add(id);
+    body.hidden = folded.has(id);
+    fb.firstChild.nodeValue = folded.has(id) ? "Show" : "Hide";
+    return;
+  }
+  const term = e.target.closest(".term");
+  document.querySelectorAll(".gl.on").forEach((g) => { if (!term || g !== term.parentElement) g.classList.remove("on"); });
+  if (term) { const g = term.parentElement; g.classList.remove("quiet"); g.classList.toggle("on"); placeTip(g); return; }
+  const jump = e.target.closest("[data-jump]");
+  if (jump) {
+    const h = document.getElementById(`${jump.dataset.jump}-h`);
+    if (h) { h.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" }); h.focus({ preventScroll: true }); }
+    return;
+  }
   if (e.target.closest("#toBrief")) { $("fullBrief").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }); $("fullBrief").focus({ preventScroll: true }); return; }
-  if (e.target.closest("#toLatest")) loadBrief(D.latest_briefing).then(renderToday);
+  if (e.target.closest("#toLatest")) loadBrief(D.latest_briefing).then(() => { renderToday(); $("edStatus").textContent = "Loaded the latest briefing."; });
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "smeBox") { S.sme = e.target.checked; renderCalendar(); $("smeBox").focus(); }
-  if (e.target.id === "arch") loadBrief(e.target.value).then(() => { renderToday(); $("arch").focus(); });
+  if (e.target.id === "arch") {
+    $("edStatus").textContent = "";
+    loadBrief(e.target.value).then(() => {
+      renderToday(); $("arch").focus();
+      if (B) $("edStatus").textContent = `Loaded the ${B.mode === "morning" ? "morning" : "evening"} briefing of ${dayTxt(B.date, { weekday: "long", day: "numeric", month: "long" })}.`;
+    });
+  }
 });
 $("filters").addEventListener("click", (e) => {
   const f = e.target.closest(".f");
@@ -881,7 +1043,42 @@ for (const [id, v] of [["sTop", "top"], ["sNew", "new"]]) {
   });
 }
 $("lockBtn").addEventListener("click", async () => { await forgetDeviceKey(); dropOldPassword(); location.reload(); });
+
+// Aa menu: text size and theme, kept in this browser. gate.js applies them before the first paint.
+const disp = $("disp");
+function savePref(key, val) { try { if (val) localStorage.setItem(key, val); else localStorage.removeItem(key); } catch (e) {} }
+function showPrefs() {
+  const r = document.documentElement;
+  disp.querySelectorAll("[data-size-set]").forEach((b) => b.setAttribute("aria-pressed", String((r.dataset.size || "") === b.dataset.sizeSet)));
+  disp.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String((r.dataset.theme || "") === b.dataset.themeSet)));
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    const dark = r.dataset.theme ? r.dataset.theme === "dark" : (m.media || "").includes("dark");
+    m.content = dark ? "#181818" : "#FFFFFF";
+  });
+}
+disp.addEventListener("click", (e) => {
+  const r = document.documentElement;
+  const sz = e.target.closest("[data-size-set]"), th = e.target.closest("[data-theme-set]");
+  if (sz) { if (sz.dataset.sizeSet) r.dataset.size = sz.dataset.sizeSet; else delete r.dataset.size; savePref("nd-size", sz.dataset.sizeSet); }
+  if (th) { if (th.dataset.themeSet) r.dataset.theme = th.dataset.themeSet; else delete r.dataset.theme; savePref("nd-theme", th.dataset.themeSet); }
+  if (sz || th) showPrefs();
+  if (sz) placeTips();
+});
+disp.addEventListener("keydown", (e) => { if (e.key === "Escape" && disp.open) { disp.open = false; disp.querySelector("summary").focus(); } });
+document.addEventListener("click", (e) => { if (disp.open && !disp.contains(e.target)) disp.open = false; });
+showPrefs();
+// Tips: Escape hides an open tip without moving focus; leaving it with focus or pointer resets it.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".gl").forEach((g) => { if (g.classList.contains("on") || g.matches(":hover, :focus-within")) { g.classList.remove("on"); g.classList.add("quiet"); } });
+});
+document.addEventListener("focusout", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g) g.classList.remove("on", "quiet"); });
+// Placing again as a tip opens covers any layout shift since the last placement.
+document.addEventListener("focusin", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g) placeTip(g); });
+document.addEventListener("mouseover", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g && !g.contains(e.relatedTarget)) placeTip(g); });
+document.addEventListener("mouseout", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g && !g.contains(e.relatedTarget)) g.classList.remove("quiet"); });
 window.addEventListener("hashchange", () => { if (D) route(true); });
+new IntersectionObserver(([en]) => document.querySelector(".nav").classList.toggle("stuck", !en.isIntersecting)).observe(document.querySelector(".nav-sentinel"));
 
 start();
 }

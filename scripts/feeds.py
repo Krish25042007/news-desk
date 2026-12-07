@@ -150,6 +150,8 @@ def build_stories(all_items, important_ids, important_titles, now):
         if is_politics(it):
             dropped_politics += 1
             continue
+        if it["section"] in ("world", "global", "india") and _has(low, S.SPORTS_WORDS):
+            it["section"] = "sports"
         if it["section"] in ("markets", "global", "world") and _has(low, S.COMMODITY_WORDS):
             it["section"] = "commodities"
         it["_feeds"] = {it["feed"]}
@@ -185,6 +187,14 @@ def build_stories(all_items, important_ids, important_titles, now):
         if _has((lead["title"]).lower(), S.BILLIONAIRE_WORDS) and section != "startups":
             st["also"] = ["startups"]
         stories.append(st)
+
+    # The same headline from two feeds (different links) is shown once, the stronger copy.
+    best = {}
+    for st in stories:
+        key = " ".join(re.findall(r"[a-z0-9]+", st["title"].lower()))
+        if key not in best or st["score"] > best[key]["score"]:
+            best[key] = st
+    stories = list(best.values())
 
     by_section = {s: [] for s in SECTION_ORDER}
     for st in stories:
