@@ -5,7 +5,7 @@ GitHub for free: no Claude, no server, no monthly bill.
 
 ## What it does
 
-- **Every 30 minutes** it collects headlines from about 60 news feeds and live market numbers, and rebuilds the page.
+- **About every 30 minutes** it collects headlines from about 60 news feeds and live market numbers, and rebuilds the page.
   An open page picks up the new data by itself every 10 minutes. If the data is over 75 minutes old, the
   "Updated" time at the top turns red and says how old it is.
 - **Hot today**: a moving line under the masthead with the 16 biggest stories of the last 18 hours,
@@ -59,7 +59,8 @@ scripts/ai.py        talks to Gemini (the instructions to the AI are here)
 scripts/lock.py      encrypts the data with your password
 site/                the web page (index.html, style.css, app.js)
 site/data/           data the page reads; briefings/ keeps every briefing forever
-.github/workflows/update-news.yml   the 30-minute schedule
+.github/workflows/update-news.yml   builds and publishes the page (and GitHub's own schedule, as a backup)
+.github/workflows/timer.yml         the heartbeat that starts Update news about every 30 minutes
 ```
 
 ## Common changes
@@ -69,15 +70,28 @@ site/data/           data the page reads; briefings/ keeps every briefing foreve
 - **Hide more topics:** add words to `POLITICS_WORDS`, `WORLD_POLITICS_WORDS` or `JUNK_WORDS` in `scripts/sources.py`.
 - **Change briefing times:** edit `MORNING_AFTER` / `EVENING_AFTER` in `sources.py`. The briefing is written
   by the first run after that time.
-- **Change how often it updates:** edit the `cron` line in `.github/workflows/update-news.yml`.
+- **Change how often it updates:** Settings → Environments → timer → change the wait timer (25 means about every 27 minutes).
 - **Use a stronger AI:** turn on billing in Google AI Studio, then put `"gemini-4-carbon"` first in `MODELS`.
 - **Write a briefing right now:** on GitHub, open Actions → Update news → Run workflow → choose morning or evening.
 
 You can paste any of these files into Gemini and ask it to make a change. The comments explain each part.
 
+## The timer
+
+GitHub's built-in schedule skips many runs on small repositories (on 6 and 7 December 2026 it ran 2 of about
+40 planned updates and missed the 7 AM briefing). So `timer.yml` keeps its own heartbeat: each Timer run waits
+25 minutes on GitHub's side, starts Update news, then starts the next Timer run. Waiting uses no machine and
+GitHub does not bill it.
+
+It needs one setting: **Settings → Environments → timer → tick "Wait timer" → 25 → Save protection rules.**
+Without it, a Timer run starts one update and stops, so it can never run in a fast loop. If the heartbeat ever
+stops, the hourly schedule in `timer.yml` restarts it, or press Actions → Timer → Run workflow.
+
 ## If something breaks
 
-- **Page not updating:** GitHub → Actions tab. A red ✗ run shows the error. A green run with a yellow
+- **Page not updating** (the time at the top is red): GitHub → Actions tab. Check that Timer runs appear
+  about every half hour; if not, press Actions → Timer → Run workflow and check the wait timer setting above.
+  Then look at Update news. A red ✗ run shows the error. A green run with a yellow
   warning means setup is unfinished: the warning says what's missing (password secret or Pages). The most common causes are
   an expired Gemini key (make a new one at aistudio.google.com/apikey and paste it into
   Settings → Secrets and variables → Actions → `GEMINI_API_KEY`) or a news site changing its feed.

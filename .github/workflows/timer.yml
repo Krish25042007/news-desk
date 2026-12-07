@@ -1,0 +1,61 @@
+name: Timer
+
+# GitHub's own schedule often skips runs on small repositories: on 6 and 7 December 2026 it ran
+# 2 of about 40 planned updates, and the 7 AM briefing was missed. This workflow is a steady
+# heartbeat instead. Each run waits 25 minutes on GitHub's side, starts "Update news", then starts
+# the next run, so the page updates about every half hour.
+#
+# One-time setting, done by the repository owner in the browser:
+#   Settings > Environments > timer > tick "Wait timer", enter 25, Save protection rules.
+# No machine is used while a job waits, and GitHub does not bill wait time.
+# Until the wait timer is set, each run starts one news update and stops, so it can never loop fast.
+
+on:
+  workflow_dispatch:          # the "Run workflow" button
+  push:                       # runs once when this file changes, which also creates the "timer" environment
+    branches: [main]
+    paths: [".github/workflows/timer.yml"]
+  schedule:
+    - cron: "41 * * * *"      # restarts the heartbeat if it ever stops
+
+permissions:
+  actions: write              # to start workflow runs; nothing else
+
+concurrency:
+  group: timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: timer
+    steps:
+      - name: Start the news update, then the next tick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh workflow run update-news.yml --ref main; then echo "Started Update news"; else echo "::warning::Could not start Update news"; fi
+
+          created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          waited=$(( ( $(date +%s) - $(date -d "$created" +%s) ) / 60 ))
+          echo "This run waited $waited minutes before starting"
+          if [ "$waited" -lt 20 ]; then
+            echo "::warning::The timer environment has no 25 minute wait timer yet, so the heartbeat stops here. Settings > Environments > timer > Wait timer: 25."
+            exit 0
+          fi
+
+          others=$(gh run list --workflow timer.yml --limit 20 --json databaseId,status \
+            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID) | select(.status | test(\"queued|waiting|pending|requested|in_progress\"))] | length")
+          if [ "$others" -gt 0 ]; then
+            echo "Another tick is already on its way; not starting a second one."
+            exit 0
+          fi
+
+          for i in 1 2 3; do
+            if gh workflow run timer.yml --ref main; then echo "Next tick started"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::Could not start the next tick. The hourly schedule will restart it."
+          exit 1
