@@ -17,6 +17,7 @@ GitHub for free: no Claude, no server, no monthly bill.
   - a country-by-country world roundup
   - a follow-up on stories from the previous briefing
   - detailed explainers for the 30 or so most important stories, written from the full article text
+    (a story already explained in one of the last three briefings keeps that explainer, so the AI is not asked twice)
 - Every AI point shows its sources. Points the AI can't tie to a real story are thrown away
   automatically, and market numbers come straight from the data sources, never from the AI.
 - Party and election politics is filtered out, in India and abroad. Government policy, budgets, RBI, SEBI

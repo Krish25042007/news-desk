@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 45
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_again.outputs.page_url }}
     steps:
       # Until the password secret exists and Pages is switched on, runs stop here
       # without an error, so GitHub does not email a failure every 30 minutes.
@@ -99,6 +99,15 @@ jobs:
         if: steps.setup.outputs.ok == 'true'
         with:
           path: site
+      # GitHub sometimes needs a few seconds before it lists the upload above, and then
+      # the deploy says "No artifacts named github-pages". Wait and try once more.
       - id: deploy
         if: steps.setup.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Wait before trying the deploy again
+        if: steps.setup.outputs.ok == 'true' && steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: deploy_again
+        if: steps.setup.outputs.ok == 'true' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5

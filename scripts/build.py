@@ -286,7 +286,15 @@ def clean_brief(b, valid):
 
 
 # ---------------------------------------------------------------- briefing
-def make_briefing(mode, ist, m, by_section, prev):
+def earlier_explainers(index, n=3):
+    """Explainers from the last few briefings, newest last so it wins."""
+    out = {}
+    for entry in reversed(index[:n]):
+        out.update(load_json(BRIEF_DIR / entry["file"], {}).get("explainers", {}))
+    return out
+
+
+def make_briefing(mode, ist, m, by_section, prev, earlier=None):
     print(f"AI briefing ({mode}):")
     s_text, valid = stories_text(by_section)
     spec = {s["id"]: f"up to {s['explain']} story ids" for s in S.SECTIONS if s["explain"]}
@@ -315,18 +323,23 @@ def make_briefing(mode, ist, m, by_section, prev):
                 continue
             chosen.append(i)
             taken += 1
-    print(f"  fetching full text of {len(chosen)} articles")
+    # a story explained in one of the last briefings keeps that explainer: no second AI call for it
+    earlier = earlier or {}
+    explainers = {i: earlier[i] for i in chosen if i in earlier}
+    fresh = [i for i in chosen if i not in explainers]
+    print(f"  {len(explainers)} of {len(chosen)} stories already explained in an earlier briefing, reused")
+    print(f"  fetching full text of {len(fresh)} articles")
     with cf.ThreadPoolExecutor(8) as ex:
-        texts = dict(zip(chosen, ex.map(lambda i: article_text(lookup[i]), chosen)))
+        texts = dict(zip(fresh, ex.map(lambda i: article_text(lookup[i]), fresh)))
     full = sum(1 for t in texts.values() if t[1])
-    print(f"  got full text for {full}/{len(chosen)}")
+    print(f"  got full text for {full}/{len(fresh)}")
 
-    explainers = {}
+    reused = len(explainers)
     explain_models = set()
     batch_size = 12
-    for n in range(0, len(chosen), batch_size):
+    for n in range(0, len(fresh), batch_size):
         batch = []
-        for i in chosen[n:n + batch_size]:
+        for i in fresh[n:n + batch_size]:
             txt, is_full, src = texts[i]
             st = lookup[i]
             batch.append({"id": i, "title": st["title"], "src": src, "time": ist_str(st["published"]),
@@ -345,7 +358,7 @@ def make_briefing(mode, ist, m, by_section, prev):
                     }
         except ai.AIError as err:
             print("  explainer batch failed:", err)
-    print(f"  {len(explainers)} explainers written")
+    print(f"  {len(explainers) - reused} explainers written, {reused} reused")
 
     cited = set(explainers)
     for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups", "calendar"):
@@ -410,7 +423,7 @@ def main():
     if mode and os.environ.get("GEMINI_API_KEY"):
         prev = load_json(BRIEF_DIR / index[0]["file"], None) if index else None
         try:
-            b = make_briefing(mode, ist, m, by_section, prev)
+            b = make_briefing(mode, ist, m, by_section, prev, earlier_explainers(index))
             fname = f"{b['date']}-{'am' if mode == 'morning' else 'pm'}.json"
             save_json(BRIEF_DIR / fname, b)
             index = [x for x in index if x["file"] != fname]

@@ -94,7 +94,8 @@ def ask(prompt, system, max_tokens=65000, models=None):
                 break
             usage = d.get("usageMetadata", {})
             print(f"    {model} answered in {time.time() - t0:.0f}s, "
-                  f"{usage.get('promptTokenCount')} in / {usage.get('candidatesTokenCount')} out tokens")
+                  f"{usage.get('promptTokenCount')} in / {usage.get('candidatesTokenCount')} out tokens, "
+                  f"{usage.get('thoughtsTokenCount') or 0} thinking")
             return data, model
     raise AIError("; ".join(errors))
 
