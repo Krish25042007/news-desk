@@ -27,6 +27,22 @@ def _parse_json(text):
         raise
 
 
+def _quota(err):
+    """From a 429 error: whether a daily limit was hit, and how long Google says to wait."""
+    daily, wait = False, None
+    for det in err.get("details", []) or []:
+        kind = str(det.get("@type", ""))
+        if kind.endswith("QuotaFailure"):
+            for v in det.get("violations", []) or []:
+                if "perday" in str(v.get("quotaId", "")).lower():
+                    daily = True
+        elif kind.endswith("RetryInfo"):
+            m = re.match(r"([\d.]+)s$", str(det.get("retryDelay", "")))
+            if m:
+                wait = float(m.group(1))
+    return daily, wait
+
+
 def ask(prompt, system, max_tokens=65000, models=None):
     """Try each model in order until one answers with valid JSON."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -59,6 +75,14 @@ def ask(prompt, system, max_tokens=65000, models=None):
                 if code in (500, 502, 503, 504) and attempt < 2:
                     time.sleep(20 if attempt == 0 else 60)  # busy: wait and try again
                     continue
+                if code == 429:
+                    daily, wait = _quota(d["error"])
+                    if daily:
+                        print(f"    {model}: daily free quota used up, moving to the next model")
+                    elif wait is not None and wait <= 70 and attempt < 2:
+                        print(f"    {model}: per minute limit, waiting {wait:.0f}s")
+                        time.sleep(wait + 2)  # a short limit: the same model is free again soon
+                        continue
                 break  # quota / not found: next model
             try:
                 cand = d["candidates"][0]

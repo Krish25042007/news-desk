@@ -5,12 +5,20 @@ the RSS link and the section it belongs to. To remove one, delete its line.
 """
 
 # ---------------------------------------------------------------------------
-# AI models, best first. If the first one is busy or out of free quota, the
-# next one is tried. Gemini 4 Hydrogen is the newest model on the free tier.
-# If you ever turn on billing in Google AI Studio you can put
-# "gemini-4-carbon" at the top for an even stronger model.
+# AI models, chosen by how hard the job is (free tier limits from Google AI Studio):
+#   Gemini 4 Hydrogen      20 requests a day   the strongest; kept for the briefing
+#   Gemini 3.8 Flash       20 requests a day   second choice when Hydrogen is busy or used up
+#   Gemini 3.5 Flash Lite 500 requests a day   fast; does the bulk summarising
+# Each list is tried in order: when a model is busy (503) or out of quota (429),
+# the next one is used. If you ever turn on billing in Google AI Studio you can
+# put "gemini-4-carbon" first in BRIEF_MODELS for an even stronger briefing.
 # ---------------------------------------------------------------------------
-MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"]
+# The briefing: the one hard reasoning step, written twice a day.
+BRIEF_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+# Story explainers: about 32 stories in 3 batches per briefing. Never Hydrogen,
+# so its 20 a day stay free for the briefing; 3.8 Flash only if Flash Lite is down.
+EXPLAIN_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+MODELS = BRIEF_MODELS   # used when a caller does not choose
 
 # Times (India time) after which the briefings are written.
 MORNING_AFTER = (7, 0)     # 7:00 AM IST, before the 9:15 market open

@@ -46,7 +46,8 @@ code on GitHub, see only scrambled data. Search engines are told not to list it.
 | Gold, silver, crude, natural gas, copper, USD/INR | Business Insider markets |
 | Bitcoin | CoinGecko |
 | News | Economic Times, Mint, BusinessLine, RBI, SEBI, Inc42, YourStory, BBC, Al Jazeera, DW, France 24, WSJ, FT, MarketWatch, Moscow Times, SCMP, Japan Times, Investing.com, OilPrice.com and more (full list in `scripts/sources.py`) |
-| Briefing and explainers | Google Gemini 4 Hydrogen (free tier), falling back to Gemini 3.8 Flash |
+| Briefing | Google Gemini 4 Hydrogen (free tier, 20 a day), then Gemini 3.8 Flash, then Gemini 3.5 Flash Lite |
+| Story explainers | Gemini 3.5 Flash Lite (500 a day), with 3.8 Flash as backup; never Hydrogen |
 
 ## Files
 
@@ -71,7 +72,7 @@ site/data/           data the page reads; briefings/ keeps every briefing foreve
 - **Change briefing times:** edit `MORNING_AFTER` / `EVENING_AFTER` in `sources.py`. The briefing is written
   by the first run after that time.
 - **Change how often it updates:** Settings → Environments → timer → change the wait timer (25 means about every 27 minutes).
-- **Use a stronger AI:** turn on billing in Google AI Studio, then put `"gemini-4-carbon"` first in `MODELS`.
+- **Use a stronger AI:** turn on billing in Google AI Studio, then put `"gemini-4-carbon"` first in `BRIEF_MODELS` in scripts/sources.py.
 - **Write a briefing right now:** on GitHub, open Actions → Update news → Run workflow → choose morning or evening.
 
 You can paste any of these files into Gemini and ask it to make a change. The comments explain each part.

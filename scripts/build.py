@@ -291,7 +291,7 @@ def make_briefing(mode, ist, m, by_section, prev):
     s_text, valid = stories_text(by_section)
     spec = {s["id"]: f"up to {s['explain']} story ids" for s in S.SECTIONS if s["explain"]}
     prompt = ai.brief_prompt(mode, ist, market_text(m), s_text, previous_text(prev), spec)
-    raw, model = ai.ask(prompt, ai.BRIEF_SYSTEM)
+    raw, model = ai.ask(prompt, ai.BRIEF_SYSTEM, models=S.BRIEF_MODELS)
     brief = clean_brief(raw, valid)
 
     lookup = {}
@@ -322,6 +322,7 @@ def make_briefing(mode, ist, m, by_section, prev):
     print(f"  got full text for {full}/{len(chosen)}")
 
     explainers = {}
+    explain_models = set()
     batch_size = 12
     for n in range(0, len(chosen), batch_size):
         batch = []
@@ -331,7 +332,8 @@ def make_briefing(mode, ist, m, by_section, prev):
             batch.append({"id": i, "title": st["title"], "src": src, "time": ist_str(st["published"]),
                           "section": SECTION_TITLES[st["section"]], "text": txt, "full": is_full})
         try:
-            out, _ = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM)
+            out, used = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM, models=S.EXPLAIN_MODELS)
+            explain_models.add(used)
             for e in out.get("explainers", []):
                 if isinstance(e, dict) and e.get("id") in texts:
                     explainers[e["id"]] = {
@@ -356,7 +358,8 @@ def make_briefing(mode, ist, m, by_section, prev):
                for i in cited if i in lookup}
     return {
         "mode": mode, "date": ist.strftime("%Y-%m-%d"), "generated_at": datetime.now(timezone.utc).isoformat(),
-        "model": model, "brief": brief, "explainers": explainers, "stories": stories,
+        "model": model, "explainer_models": sorted(explain_models),
+        "brief": brief, "explainers": explainers, "stories": stories,
         "market_snapshot": {"indices": m.get("indices"), "flows": m.get("flows"), "status": m.get("status"),
                             "sectors": m.get("sectors")},
     }
