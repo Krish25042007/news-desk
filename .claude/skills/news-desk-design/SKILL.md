@@ -27,6 +27,21 @@ on the news page. Simplicity wins over everything below.
   in their own order: last session, what to expect, cause and effect, sentiment and flows, companies,
   government with RBI and SEBI, world and bullion, currencies, coming up.
 
+**Coming back, reading more, learning more.** On 2026-12-12 the reader asked for animation and for
+things that make them open the page again and again and help them read and learn more. Added in the same
+plain style, all kept in this browser only (localStorage keys nd-habit and nd-seen, never sent anywhere):
+
+- A reading line under the status line: the streak in days and a daily goal of 5 stories, with a small ring.
+- Read and new marks on headlines and news rows: plain words (", read" muted, ", new" magenta), no pills.
+  A story counts as read when its explainer opens (Today headline, news row, reader, source link sheet).
+- "N new stories since your last visit" over Headlines by topic, and a New for you tab on the news page
+  (#news/new). The last visit is when the page was last hidden or closed.
+- Next unread story at the end of every explainer, without an arrow glyph.
+- Test yourself, the last part of the full briefing: one question per cause and effect chain, the For India
+  answers of the other chains as the wrong options, answers kept per briefing.
+- More glossary terms (repo rate, CPI, GDP, P/E, GIFT Nifty, IPO, SIP, bond yield, fiscal deficit, Brent,
+  India VIX) and a Term of the day under Coming up.
+
 ## Page map
 
 - **Header:** logo, update time, the Aa Display menu (text size 90 to 130%, theme Automatic, Light or Dark,
@@ -55,6 +70,8 @@ on the news page. Simplicity wins over everything below.
 - **Figures:** every move has a drawn triangle (CSS, never a glyph) beside a signed number, N/A when a value
   is missing, and th scope on every table. Sector bars are a list with a stronger zero line.
 - **Alerts:** Telegram status, pairing code and setup steps. Pairing codes exist only inside the encrypted data.
+- **Caret:** no blinking text caret appears when a click lands on text that cannot be edited (caret-color on body);
+  fields keep theirs.
 - **Lock:** show password, Caps Lock warning, plain error, and forgiveness for spacing and capital slips.
   gate.js (in head, because the CSP blocks inline scripts) hides the page before first paint on a device
   that has not kept its key, so the page frame never flashes before the lock.
@@ -96,7 +113,7 @@ ux-copy and accessibility-review.
 
 | Topic | Conflict | Decision for News Desk |
 |---|---|---|
-| Scroll reveals | landing-page-design and redesign describe section reveals; frontend-design calls fade and slide on every section a generated look | The reader said the page looked generated, so their words win. No load animation on the summary page. Motion that answers an action (menu, sheet, expand) stays. Every motion uses cubic-bezier(.22,1,.36,1), 500ms for movement, 300ms for colour |
+| Scroll reveals | landing-page-design and redesign describe section reveals; frontend-design calls fade and slide on every section a generated look | The reader said the page looked generated, so their words win: no section fades or slides on load. On 2026-12-12 they asked for animation, so motion follows the data and the reader's actions only: prices roll into place and flash green or red when an update changes them, range dots and bars move in the first time they are seen, a pulse on the status dot while the market is open, a thin reading progress line, expand, sheet, quiz feedback. Every motion uses cubic-bezier(.22,1,.36,1), 500ms for movement, 300ms for colour, and all of it is off under reduced motion |
 | Hero heading gradient | landing-page-design B5 asks for it; frontend-design warns about decorative accents | The reader asked for a plain summary page, so there is no hero heading and no gradient anywhere |
 | Cards | landing pages often use cards; frontend-design and redesign call the uniform card kit generic | No card grids. A surface is raised only when it is above the page (sheet, menu, reader pane). Lists, tables and figures sit on the paper with spacing and rules |
 | Dark board | the first redesign used a dark band inside a light page | Not allowed (redesign: random dark section). One background tone per theme |
