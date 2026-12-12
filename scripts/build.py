@@ -13,6 +13,7 @@ Writes:
 import argparse
 import concurrent.futures as cf
 import json
+import math
 import os
 import re
 import sys
@@ -105,6 +106,42 @@ def previous_latest(url):
     except Exception as e:  # noqa: BLE001
         print(f"  previous data unavailable: {e.__class__.__name__}")
         return {}
+
+
+def _title_key(title):
+    return " ".join(re.findall(r"[a-z0-9]+", (title or "").lower()))
+
+
+def carry_forward(by_section, prev, now):
+    """Keep today's and yesterday's stories from the last run that have since dropped out of the feeds.
+    Busy feeds only list their newest items, so without this a story from yesterday morning could
+    vanish from the Yesterday section by the evening. Scores fade with the time since the last run,
+    on the same 10 hour curve feeds.py uses, so old and new stories rank together fairly."""
+    if not prev or not prev.get("sections"):
+        return by_section, 0
+    try:
+        elapsed = max(0.0, (now - datetime.fromisoformat(prev["generated_at"])).total_seconds() / 3600)
+    except (KeyError, TypeError, ValueError):
+        elapsed = 0.5
+    fade = math.exp(-elapsed / 10)
+    have_ids = {st["id"] for lst in by_section.values() for st in lst}
+    have_titles = {_title_key(st["title"]) for lst in by_section.values() for st in lst}
+    added = 0
+    for sec in prev["sections"]:
+        sid = sec.get("id")
+        if sid not in by_section:
+            continue
+        for st in sec.get("stories") or []:
+            if not st.get("id") or not st.get("published") or st["id"] in have_ids or _title_key(st.get("title")) in have_titles:
+                continue
+            st = {k: v for k, v in st.items() if k != "explainer"}  # explainers attach again below
+            st["score"] = round((st.get("score") or 0) * fade, 4)
+            by_section[sid].append(st)
+            have_ids.add(st["id"])
+            have_titles.add(_title_key(st["title"]))
+            added += 1
+        by_section[sid] = feeds.cap_per_day(by_section[sid], now)
+    return by_section, added
 
 
 HOT_CAPS = {"sports": 1, "entertainment": 1, "tech": 2, "india": 1, "startups": 2}
@@ -404,6 +441,11 @@ def main():
     prev_site = previous_latest(url)
     m = markets.fetch_all()
     by_section, health, dropped = feeds.fetch_all(now)
+    by_section, carried = carry_forward(by_section, prev_site, now)
+    print(f"  {carried} stories from today and yesterday kept from the last run")
+    # The AI reads only the last 36 hours, exactly as before the page kept a whole Yesterday.
+    recent = {sid: [st for st in lst if (now - datetime.fromisoformat(st["published"])).total_seconds() <= 36 * 3600]
+              for sid, lst in by_section.items()}
     usd_q = next((c for c in m.get("commodities", []) if c.get("name") == "USD/INR"), None)
     try:
         rates = fx.fetch_all(usd_q, ist.date())
@@ -436,7 +478,7 @@ def main():
     elif mode and os.environ.get("GEMINI_API_KEY"):
         prev = load_json(BRIEF_DIR / index[0]["file"], None) if index else None
         try:
-            b = make_briefing(mode, ist, m, by_section, prev, earlier_explainers(index))
+            b = make_briefing(mode, ist, m, recent, prev, earlier_explainers(index))
             fname = f"{b['date']}-{'am' if mode == 'morning' else 'pm'}.json"
             save_json(BRIEF_DIR / fname, b)
             index = [x for x in index if x["file"] != fname]

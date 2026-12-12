@@ -33,10 +33,15 @@ def _num(s):
 
 
 def bi_quote(slug):
-    t = requests.get(f"https://markets.businessinsider.com/currencies/{slug}", headers=UA, timeout=20).text
-    cur = re.search(r'price-section__current-value">([^<]+)<', t)
-    ab = re.search(r'price-section__absolute-value">([^<]+)<', t)
-    rel = re.search(r'price-section__relative-value">([^<]+)<', t)
+    # Business Insider moved its market pages to www.businessinsider.com/markets in December 2026, with new markup.
+    t = requests.get(f"https://www.businessinsider.com/markets/currencies/{slug}", headers=UA, timeout=20).text
+    cur = re.search(r'data-index-quote-price\s*>\s*([^<]+?)\s*<', t)
+    ab = re.search(r'data-index-quote-change\s*>\s*([^<]+?)\s*<', t)
+    rel = re.search(r'data-index-quote-percent\s*>\s*\(?([^<)]+?)\)?\s*<', t)
+    if not cur:  # the older markup, in case a page still serves it
+        cur = re.search(r'price-section__current-value">([^<]+)<', t)
+        ab = re.search(r'price-section__absolute-value">([^<]+)<', t)
+        rel = re.search(r'price-section__relative-value">([^<]+)<', t)
     if not cur:
         return None
     return {"price": _num(cur.group(1)), "change": _num(ab.group(1)) if ab else None, "pct": _num(rel.group(1)) if rel else None}

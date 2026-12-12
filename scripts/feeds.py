@@ -128,6 +128,27 @@ def cluster(items):
 
 
 SECTION_ORDER = [s["id"] for s in S.SECTIONS]
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_day(published):
+    """The India calendar date a story was published on."""
+    t = published if isinstance(published, datetime) else datetime.fromisoformat(published)
+    return t.astimezone(IST).date()
+
+
+def cap_per_day(stories, now, n=None):
+    """Keep the n strongest stories from today and n from yesterday (India time), drop anything older.
+    The page shows Today and Yesterday as separate sections, so a busy day must not push the
+    previous day out (a single cap of 40 once left World, Global economy and India with no yesterday)."""
+    n = n or S.MAX_PER_SECTION
+    today = now.astimezone(IST).date()
+    keep = {today: [], today - timedelta(days=1): []}
+    for st in sorted(stories, key=lambda x: x["score"], reverse=True):
+        day = ist_day(st["published"])
+        if day in keep and len(keep[day]) < n:
+            keep[day].append(st)
+    return sorted(keep[today] + keep[today - timedelta(days=1)], key=lambda x: x["score"], reverse=True)
 
 
 def build_stories(all_items, important_ids, important_titles, now):
@@ -202,7 +223,7 @@ def build_stories(all_items, important_ids, important_titles, now):
         for extra in st.get("also", []):
             by_section[extra].append(st)
     for s in by_section:
-        by_section[s] = sorted(by_section[s], key=lambda x: x["score"], reverse=True)[: S.MAX_PER_SECTION]
+        by_section[s] = cap_per_day(by_section[s], now)
     return by_section, dropped_politics
 
 

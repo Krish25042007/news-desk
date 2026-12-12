@@ -21,11 +21,13 @@ on the news page. Simplicity wins over everything below.
   close, Weekend, Market holiday) with a countdown. Do not bring the rail back unless the reader asks.
 - **Fixed numbers row.** The same eight figures every time, so the eye knows where to look: Nifty 50,
   Sensex, Bank Nifty, India VIX, GIFT Nifty, gold, Brent crude, USD/INR.
-- **Headlines lead to stories.** Every headline on Today is a button that opens that exact story on the
-  news page (expanded on phones, in the reader pane on wide screens). Back returns to the same scroll spot.
-- **The full briefing stays as it is.** The reader explicitly asked to keep the long AI briefing unchanged,
-  in their own order: last session, what to expect, cause and effect, sentiment and flows, companies,
-  government with RBI and SEBI, world and bullion, currencies, coming up.
+- **Headlines lead to stories.** Every headline is a button that opens that story's explainer in the sheet.
+- **One scrolling page, read by date (2026-12-12).** The reader asked for the sections in this order, one after
+  another as you scroll: Today, News, Calendar, Rupee, Prices. Today holds only what was published on the
+  current India date (00:00 to 23:59) and starts again at midnight; News holds the day before, then the full
+  briefing. Morning Brief and Evening Brief are short summaries on Today; the long analysis lives once, in News.
+  A story, figure or event is never shown in two sections. Alerts is not in the scroll and opens only from its
+  nav item.
 
 **Coming back, reading more, learning more.** On 2026-12-12 the reader asked for animation and for
 things that make them open the page again and again and help them read and learn more. Added in the same
@@ -34,42 +36,49 @@ plain style, all kept in this browser only (localStorage keys nd-habit and nd-se
 - A reading line under the status line: the streak in days and a daily goal of 5 stories, with a small ring.
 - Read and new marks on headlines and news rows: plain words (", read" muted, ", new" magenta), no pills.
   A story counts as read when its explainer opens (Today headline, news row, reader, source link sheet).
-- "N new stories since your last visit" over Headlines by topic, and a New for you tab on the news page
-  (#news/new). The last visit is when the page was last hidden or closed.
+- "N new stories since your last visit" over Today's news by topic. The last visit is when the page was last
+  hidden or closed.
 - Next unread story at the end of every explainer, without an arrow glyph.
 - Test yourself, the last part of the full briefing: one question per cause and effect chain, the For India
   answers of the other chains as the wrong options, answers kept per briefing.
 - More glossary terms (repo rate, CPI, GDP, P/E, GIFT Nifty, IPO, SIP, bond yield, fiscal deficit, Brent,
-  India VIX) and a Term of the day under Coming up.
+  India VIX), one tip per term on the page, and a Term of the day as the last part of the briefing.
 
 ## Page map
 
 - **Header:** logo, update time, the Aa Display menu (text size 90 to 130%, theme Automatic, Light or Dark,
   both kept in localStorage and applied by gate.js before the first paint), Lock. A bell links to Alerts on phones.
 - **The day:** one status line: mode name with a dot (magenta while the market is open) and the countdown.
-- **Nav:** Today, News, Calendar, Rupee, Prices, Alerts. A floating bar on wide screens that gains a frosted
-  band once the page scrolls (nav-sentinel), a bottom tab bar under 1024 px (Alerts moves to the header bell
-  there). Tapping the page already open scrolls it to the top. Skip to content is handled in app.js so it
-  never changes the address.
-- **Today, top to bottom:**
+- **Nav:** Today, News, Calendar, Rupee, Prices, then Alerts set apart by a thin rule. A floating bar on wide
+  screens that gains a frosted band once the page scrolls (nav-sentinel), a bottom tab bar under 1024 px (Alerts
+  moves to the header bell there). A nav item jumps to its section with the section rule just under the bar; the
+  item for the section in view is marked as you scroll, and the address follows (#today, #news, #calendar,
+  #rupee, #prices) so a reload returns there. Older links (#news/markets, #brief) land on News. Skip to content
+  is handled in app.js so it never changes the address.
+- **Every section starts the same way:** a rule, the name (heading 3), the date it covers, one line on what is in it.
+- **1. Today** (stories dated today in India time only):
   1. The numbers row (eight fixed figures).
-  2. The summary: "This morning" or "How the day went", the briefing headline and its summary, and a
-     "Read the full briefing" link that jumps down the page. Beside it on wide screens: Coming up, the next
-     three big events, with a link to the calendar.
-  3. Headlines by topic: Markets, Economy, Companies, Startups, World, Global economy, Commodities, Tech.
-     Three headlines each, no story repeated, a More link to the section. Sports, Entertainment and India
-     general news are on the news page only.
-  4. The full briefing, unchanged, with the briefing picker in its header and a reading time in the byline.
-     A contents list sits beside it on wide screens (sticky, the section in view marked magenta) and is a
-     row of buttons on phones. An older briefing shows the figures saved with it (market_snapshot), and
-     says so where a figure was not saved. Companies and World can be hidden with a Hide button.
-     The first bps, FII, DII and 52 week on Today get a plain meaning on hover, focus or tap.
-- **Calendar:** grouped by week and day, filters, SME IPOs hidden unless asked.
-- **Rupee:** rupees per unit, coloured from the rupee's side (red means the rupee lost ground), with the
+  2. Morning brief and Evening brief side by side: headline, the first two sentences of the summary, three points
+     to watch and "Full analysis in News", which opens that briefing in full. Before it is written, the card says
+     when it arrives.
+  3. On the calendar today, only when there is something today.
+  4. Today's news by topic: every section that has stories today, three headlines each with Show all, read down
+     the first column and then the second. Empty topics are left out.
+- **2. News:** yesterday's stories by topic, the same way, then The full briefing with its picker and reading time:
+  last session (prose, Nifty ranges, breadth, sector bars), what to watch (only for a briefing that is not on
+  Today), cause and effect, sentiment and flows, companies, government with RBI and SEBI, world and bullion,
+  following up, Test yourself, Term of the day. Calendar lists, the rupee table and the world price table are
+  not repeated here. A contents list sits beside it on wide screens and is a row of buttons on phones. An older
+  briefing shows the figures saved with it (market_snapshot). Companies and World can be hidden with Hide.
+- **3. Calendar:** from tomorrow (today's events are on Today), grouped by week and day, filters, SME IPOs hidden
+  unless asked.
+- **4. Rupee:** rupees per unit, coloured from the rupee's side (red means the rupee lost ground), with the
   legend written out under the table.
 - **Figures:** every move has a drawn triangle (CSS, never a glyph) beside a signed number, N/A when a value
   is missing, and th scope on every table. Sector bars are a list with a stronger zero line.
-- **Alerts:** Telegram status, pairing code and setup steps. Pairing codes exist only inside the encrypted data.
+- **5. Prices:** Indian indices, world markets, commodities. Sector moves and fund flows are in the briefing only.
+- **Alerts:** a page of its own with Back to the page. Telegram status, pairing code and setup steps. Pairing codes
+  exist only inside the encrypted data.
 - **Caret:** no blinking text caret appears when a click lands on text that cannot be edited (caret-color on body);
   fields keep theirs.
 - **Lock:** show password, Caps Lock warning, plain error, and forgiveness for spacing and capital slips.
