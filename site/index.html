@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>News Desk</title>
-<meta name="description" content="Private daily sheet on Indian markets, the economy and world news.">
+<meta name="description" content="Private daily sheet on Indian markets, the economy and world news: today, yesterday, the calendar, the rupee and prices on one page.">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
@@ -87,39 +87,21 @@
 
 <main id="main" tabindex="-1">
   <p class="vh" id="edStatus" role="status" aria-live="polite"></p>
-  <section class="view wrap" id="v-today" aria-label="Today">
+  <section class="view wrap" id="v-today" aria-labelledby="h-today">
     <div class="nums" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
   </section>
-  <section class="view wrap" id="v-calendar" aria-label="Calendar" hidden></section>
-  <section class="view wrap" id="v-rupee" aria-label="Rupee" hidden></section>
-  <section class="view wrap" id="v-prices" aria-label="Prices" hidden></section>
-  <section class="view wrap" id="v-news" aria-label="News" hidden>
-    <div class="vhead">
-      <h2 class="heading-4" id="newsTitle">News</h2>
-      <p class="body-6 mute" id="newsCount"></p>
-    </div>
-    <div class="tabs" id="secTabs" role="group" aria-label="News sections"></div>
-    <div class="tools">
-      <label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="q" type="search" placeholder="Search all news, for example RBI or gold" aria-label="Search stories" autocomplete="off" enterkeyhint="search"></label>
-      <div class="seg" role="group" aria-label="Sort stories">
-        <button type="button" id="sTop" aria-pressed="true">Most covered</button><button type="button" id="sNew" aria-pressed="false">Latest</button>
-      </div>
-    </div>
-    <div class="filters" id="filters"></div>
-    <div class="news-grid">
-      <ol class="wire" id="list"></ol>
-      <aside class="reader" id="reader" aria-live="polite" aria-label="Selected story"></aside>
-    </div>
-  </section>
-  <section class="view wrap" id="v-alerts" aria-label="Alerts" hidden></section>
+  <section class="view wrap" id="v-news" aria-labelledby="h-news"></section>
+  <section class="view wrap" id="v-calendar" aria-labelledby="h-calendar"></section>
+  <section class="view wrap" id="v-rupee" aria-labelledby="h-rupee"></section>
+  <section class="view wrap" id="v-prices" aria-labelledby="h-prices"></section>
+  <section class="view wrap" id="v-alerts" aria-label="Telegram alerts" hidden></section>
 </main>
 
 <footer class="foot wrap">
-  <p class="body-6">News Desk updates every 30 minutes, and every 15 minutes while the market is open. Prices come from NSE,
-    Moneycontrol, Business Insider and CoinGecko, currencies from Business Insider and the ECB, and the calendar from NSE, the
-    Federal Reserve, the RBI and Forex Factory. Google Gemini writes the briefing at about 7 am and 4 pm using only the linked
-    stories, so every point can be checked against its source.</p>
+  <p class="body-6">News Desk updates every 30 minutes, and every 15 minutes while the market is open. Today shows what was published
+    since midnight India time and News shows yesterday, so a story appears once. Prices come from NSE, Moneycontrol, Business Insider and
+    CoinGecko, currencies from Business Insider and the ECB, and the calendar from NSE, the Federal Reserve, the RBI and Forex Factory.
+    Google Gemini writes the briefs at about 7 am and 4 pm using only the linked stories, so every point can be checked against its source.</p>
   <p class="caption-5 mute" id="footStats"></p>
   <p class="caption-5 mute">Not investment advice. AI can make mistakes, so open the source before acting on anything.</p>
 </footer>

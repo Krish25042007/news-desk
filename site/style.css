@@ -53,12 +53,12 @@
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 80px; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/24px var(--f); -webkit-font-smoothing: antialiased; }
-h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+h1, h2, h3, h4, h5, p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 a { color: inherit; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-h1, h2, h3, h4 { text-wrap: balance; }
+h1, h2, h3, h4, h5 { text-wrap: balance; }
 p, li { text-wrap: pretty; }
 :focus-visible { outline: 2px solid var(--now); outline-offset: 2px; border-radius: 4px; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -547,4 +547,60 @@ html.gate .progress { display: none; }
   .grow.in .rng-bar i { transform: none; }
   .grow.in li:nth-child(2) .dbar span { transition-delay: 40ms; } .grow.in li:nth-child(3) .dbar span { transition-delay: 80ms; }
   .grow.in li:nth-child(4) .dbar span { transition-delay: 120ms; } .grow.in li:nth-child(n+5) .dbar span { transition-delay: 160ms; }
+}
+
+/* ---------------- 2026-12-12 redesign: one scrolling page ----------------
+   Today, News (yesterday), Calendar, Rupee and Prices follow one another. Each starts with the same header:
+   a rule, the name, the date it covers and one line on what is in it. Alerts sits outside the scroll. */
+.view { padding-top: 48px; padding-bottom: 16px; }
+#v-today { padding-top: 32px; }
+#v-alerts { padding-top: 32px; padding-bottom: 64px; }
+main > .view:last-of-type { padding-bottom: 64px; }
+.sec-h { display: grid; gap: 8px; padding-top: 32px; margin-bottom: 32px; border-top: 1px solid var(--rule); }
+.sec-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.sec-h > p { max-width: 760px; }
+.sec-h h2:focus, .part-side h4:focus, .brief-head:focus { outline: none; }
+
+/* the two short briefs on Today */
+.briefs { display: grid; gap: 32px; margin-top: 40px; }
+@media (min-width: 900px) { .briefs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; } }
+.brief { display: grid; gap: 12px; align-content: start; padding-top: 16px; border-top: 2px solid var(--rule); }
+.brief.on { border-top-color: var(--now); }
+.brief .kick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.brief.on .kick .title-4 { color: var(--now); }
+.brief h3 { max-width: 640px; }
+.brief .sub { margin-bottom: 8px; }
+.brief .pts { gap: 8px; }
+.brief .pts li::before { top: 7px; }
+.caltoday { display: grid; gap: 4px; margin-top: 40px; }
+
+/* topics: two columns of blocks on wide screens, read down the first column and then the second */
+.topics { margin-top: 48px; }
+.topics-h { display: grid; gap: 4px; }
+.tgrid { display: block; margin-top: 16px; }
+@media (min-width: 900px) { .tgrid { columns: 2; column-gap: 48px; } }
+.topic { break-inside: avoid; }
+.topic-h { justify-content: flex-start; }
+.topic-h .cnt { color: var(--mute); font-family: var(--mono); white-space: nowrap; }
+.topic-h .more { margin-left: auto; white-space: nowrap; }
+#v-news > .tgrid { margin-top: 0; }
+.fullb { margin-top: 48px; }
+.fullb .brief-head { margin-top: 0; }
+
+/* rupee */
+.fx-top { display: grid; gap: 8px; margin-bottom: 24px; max-width: 760px; }
+.fx-note { margin-top: 16px; }
+
+/* Alerts is set apart in the nav, and its page has a way back */
+@media (min-width: 1024px) {
+  .nav a[data-v="alerts"] { position: relative; margin-left: 9px; }
+  .nav a[data-v="alerts"]::before { content: ""; position: absolute; left: -7px; top: 10px; bottom: 10px; width: 1px; background: var(--rule); }
+}
+.back { margin-bottom: 16px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Show all reveals the extra headlines one after another, quickly */
+  .heads li.fresh { animation: rise 500ms var(--ease) backwards; animation-delay: min(calc(var(--i, 0) * 30ms), 300ms); }
+  /* the selected nav item eases in rather than snapping */
+  .nav a[aria-current="page"] { transition: background-color 300ms var(--ease), color 300ms var(--ease); }
 }

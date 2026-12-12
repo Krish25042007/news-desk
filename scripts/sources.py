@@ -127,8 +127,9 @@ IMPORTANCE_FEEDS = [
     ("et_top", "Economic Times", "https://economictimes.indiatimes.com/rssfeedstopstories.cms"),
 ]
 
-# How old a story can be (hours) before it drops off the page.
-MAX_AGE_HOURS = 36
+# How old a story can be (hours) before it drops off the page. The page shows today and yesterday
+# (India time), so this reaches back to midnight at the start of yesterday.
+MAX_AGE_HOURS = 50
 MAX_AGE_HOURS_SLOW = 96            # for RBI and SEBI, which publish less often
 SLOW_FEEDS = {"rbi", "sebi"}
 
@@ -150,7 +151,7 @@ ONLY_IF_TITLE_HAS = {
 }
 # Sites that sometimes refuse servers. A refusal is logged as "skip", not FAIL.
 OFTEN_REFUSED = {"rbi": "RBI news still comes in through bl_rbi and et_rbi"}
-MAX_PER_SECTION = 40
+MAX_PER_SECTION = 40               # per section and per day: up to 40 from today and 40 from yesterday
 
 # ---------------------------------------------------------------------------
 # Indian party politics filter. Applied to Indian sections only, so world

@@ -8,8 +8,11 @@ GitHub for free: no Claude, no server, no monthly bill.
 - **About every 30 minutes** it collects headlines from about 60 news feeds and live market numbers, and rebuilds the page.
   An open page picks up the new data by itself every 10 minutes. If the data is over 75 minutes old, the
   "Updated" time at the top turns red and says how old it is.
-- **Hot today**: a moving line under the masthead with the 16 biggest stories of the last 18 hours,
-  one per topic, no politics. Hover over it or press the pause button to stop it; click a headline to read it.
+- **One page, read by date**: Today (only what was published since midnight India time, with the morning
+  and evening briefs as short summaries), then News (yesterday's stories and the full briefing), Calendar,
+  Rupee and Prices, one after another as you scroll. Alerts opens from its own menu item. Each topic keeps
+  up to 40 stories from today and 40 from yesterday, and yesterday's stories are carried forward from run to
+  run, so yesterday stays complete even after the feeds drop them.
 - **Twice a day** (the first run after 7 AM and after 4 PM India time) Google Gemini reads those articles and writes:
   - the market story (last session, sectors, FII/DII, global cues)
   - cause-and-effect chains ("US Fed signals higher rates → dollar rises → FIIs sell → rupee weakens")

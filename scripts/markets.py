@@ -3,7 +3,7 @@
 Sources, each with a fallback where one exists:
   NSE (nseindia.com)        Nifty indices, sectors, VIX, breadth, FII/DII, market status
   Moneycontrol price feed   Sensex, GIFT Nifty, US / Europe / Asia indices
-  Business Insider markets  gold, silver, crude, natural gas, copper, USD/INR
+  Business Insider markets  gold, silver, crude, natural gas, copper, USD/INR (businessinsider.com/markets)
   CoinGecko                 Bitcoin
   Yahoo Finance             backup for anything above that fails
 """
@@ -164,25 +164,33 @@ def _epoch_ms(v):
 
 
 # ---------------------------------------------------------------- Business Insider
+# In December 2026 markets.businessinsider.com moved to www.businessinsider.com/markets with new markup.
+# The old pages now redirect, and the old price-section classes are gone, so gold and crude went missing.
 BI_PAGES = [
-    ("Gold", "https://markets.businessinsider.com/commodities/gold-price", "$/oz"),
-    ("Silver", "https://markets.businessinsider.com/commodities/silver-price", "$/oz"),
-    ("Brent crude", "https://markets.businessinsider.com/commodities/oil-price?type=brent", "$/bbl"),
-    ("WTI crude", "https://markets.businessinsider.com/commodities/oil-price?type=wti", "$/bbl"),
-    ("Natural gas", "https://markets.businessinsider.com/commodities/natural-gas-price", "$/MMBtu"),
-    ("Copper", "https://markets.businessinsider.com/commodities/copper-price", "$/t"),
-    ("USD/INR", "https://markets.businessinsider.com/currencies/usd-inr", "₹"),
+    ("Gold", "https://www.businessinsider.com/markets/commodities/gold-price", "$/oz"),
+    ("Silver", "https://www.businessinsider.com/markets/commodities/silver-price", "$/oz"),
+    ("Brent crude", "https://www.businessinsider.com/markets/commodities/oil-price?type=brent", "$/bbl"),
+    ("WTI crude", "https://www.businessinsider.com/markets/commodities/oil-price?type=wti", "$/bbl"),
+    ("Natural gas", "https://www.businessinsider.com/markets/commodities/natural-gas-price", "$/MMBtu"),
+    ("Copper", "https://www.businessinsider.com/markets/commodities/copper-price", "$/t"),
+    ("USD/INR", "https://www.businessinsider.com/markets/currencies/usd-inr", "₹"),
 ]
+BI_HTML = dict(UA, Accept="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
 
 def bi(name, url, unit):
-    t = requests.get(url, headers=UA, timeout=20).text
-    cur = re.search(r'price-section__current-value">([^<]+)<', t)
-    absv = re.search(r'price-section__absolute-value">([^<]+)<', t)
-    rel = re.search(r'price-section__relative-value">([^<]+)<', t)
+    t = requests.get(url, headers=BI_HTML, timeout=20).text
+    # current markup: data-index-quote-price / -change / -percent on the stock header
+    cur = re.search(r'data-index-quote-price\s*>\s*([^<]+?)\s*<', t)
+    absv = re.search(r'data-index-quote-change\s*>\s*([^<]+?)\s*<', t)
+    rel = re.search(r'data-index-quote-percent\s*>\s*\(?([^<)]+?)\)?\s*<', t)
+    if not cur:  # the older markup, in case a page still serves it
+        cur = re.search(r'price-section__current-value">([^<]+)<', t)
+        absv = re.search(r'price-section__absolute-value">([^<]+)<', t)
+        rel = re.search(r'price-section__relative-value">([^<]+)<', t)
     if not cur:
         return None
-    return _quote(name, cur.group(1), absv.group(1) if absv else None, rel.group(1) if rel else None, unit=unit)
+    return _quote(name, cur.group(1), absv.group(1) if absv else None, rel.group(1) if rel else None, unit=unit, source="Business Insider")
 
 
 # ---------------------------------------------------------------- Yahoo (backup)
