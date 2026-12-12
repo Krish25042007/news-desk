@@ -86,6 +86,75 @@ const BM = () => {
 };
 const liveNote = () => onOld() ? `<p class="caption-5 mute">These prices are from the latest update, not from the day of this briefing.</p>` : "";
 
+/* ---------------- reading habit ----------------
+   Kept in this browser only (localStorage), never sent anywhere. On 2026-12-12 the reader asked for
+   reasons to come back and keep reading: a streak, a daily goal, read marks and what is new since the
+   last visit. The page works the same when storage is blocked. */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(`nd-${k}`); return v == null ? d : (JSON.parse(v) ?? d); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(`nd-${k}`, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
+};
+const GOAL = 5;
+const H = (() => {
+  const h = store.get("habit", {}), obj = (o) => o && typeof o === "object" && !Array.isArray(o);
+  return { days: Array.isArray(h.days) ? h.days.filter((d) => typeof d === "string") : [], read: obj(h.read) ? h.read : {}, quiz: obj(h.quiz) ? h.quiz : {}, best: Number(h.best) || 0 };
+})();
+const saveH = () => store.set("habit", H);
+const SEEN = (() => { const v = store.get("seen", null); return typeof v === "number" && v < Date.now() ? v : null; })();
+const markSeen = () => store.set("seen", Date.now());
+if (SEEN == null) markSeen();
+function streak() {
+  const set = new Set(H.days);
+  let n = 0, d = istNow().iso;
+  while (set.has(d) && n < 400) { n++; d = addDays(d, -1); }
+  return n;
+}
+function recordVisit() {
+  const t = istNow().iso;
+  if (!H.days.includes(t)) { H.days.push(t); H.days = H.days.slice(-120); }
+  const cutoff = addDays(t, -21);
+  for (const [id, d] of Object.entries(H.read)) if (typeof d !== "string" || d < cutoff) delete H.read[id];
+  H.best = Math.max(H.best, streak());
+  saveH();
+}
+const readToday = () => { const t = istNow().iso; return Object.values(H.read).filter((d) => d === t).length; };
+const isNew = (s) => SEEN != null && !H.read[s.id] && new Date(s.published).getTime() > SEEN;
+function allStories() {
+  const seen = new Set(), out = [];
+  for (const sec of (D && D.sections) || []) for (const s of sec.stories || []) if (!seen.has(s.id)) { seen.add(s.id); out.push(s); }
+  return out;
+}
+const newStories = () => allStories().filter(isNew).sort((a, b) => new Date(b.published) - new Date(a.published));
+const RING = 50.27; // 2 pi r for r = 8
+let ringWas = 0;
+function renderHabit() {
+  const el = $("habit");
+  if (!el || !D) return;
+  const st = streak(), r = readToday(), f = Math.min(1, r / GOAL);
+  const days = st >= 2 ? `Day ${st} of your reading streak.` : "Day 1 of your reading streak.";
+  const goal = r >= GOAL ? `${r} stories read today, goal reached.` : `${r} of ${GOAL} stories read today.`;
+  el.innerHTML = `<svg class="ring${f >= 1 ? " full" : ""}" viewBox="0 0 20 20" aria-hidden="true"><circle class="t" cx="10" cy="10" r="8"/><circle class="v" cx="10" cy="10" r="8" style="stroke-dashoffset:${(RING * (1 - ringWas)).toFixed(2)}"/></svg><span>${days} ${goal}</span>`;
+  el.hidden = false;
+  const v = el.querySelector(".v"), to = (RING * (1 - f)).toFixed(2);
+  if (ringWas !== f && !calm.matches) requestAnimationFrame(() => requestAnimationFrame(() => { v.style.strokeDashoffset = to; }));
+  else v.style.strokeDashoffset = to;
+  ringWas = f;
+}
+function markRead(id) {
+  const t = istNow().iso;
+  if (!id || H.read[id] === t) return;
+  const before = readToday();
+  H.read[id] = t;
+  saveH();
+  document.querySelectorAll("[data-story]").forEach((el) => { if (el.dataset.story === id) el.classList.add("seen"); });
+  renderHabit();
+  if (before < GOAL && readToday() >= GOAL) {
+    $("edStatus").textContent = `You read ${GOAL} stories today. Daily goal reached.`;
+    const ring = document.querySelector("#habit .ring");
+    if (ring) ring.classList.add("pop");
+  }
+}
+
 /* ---------------- the trading day ---------------- */
 const PRE = 540, OPEN = 555, CLOSE = 930;
 const holidays = () => new Map(cal().filter((e) => e.kind === "holiday").map((e) => [e.date, e.title.replace(/^Market holiday:\s*/i, "")]));
@@ -188,9 +257,9 @@ const evList = (evs, showDay, compact) => `<ul class="evs${compact ? " compact" 
 
 /* ---------------- today: the one page summary ---------------- */
 function numCell(label, q, { money = "", d = 2, rupee = false } = {}) {
-  if (!q || !ok(q.price)) return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">–</dd><dd class="c flat">Not available</dd></div>`;
+  if (!q || !ok(q.price)) return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">–</dd><dd class="c flat"><span aria-hidden="true">N/A</span><span class="vh">Not available</span></dd></div>`;
   const cls = rupee ? dir(-(q.pct || 0)) : dir(q.pct);
-  return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v">${money}${nf(q.price, d)}</dd><dd class="c ${cls}">${pctH(q.pct)}</dd></div>`;
+  return `<div class="nc"><dt class="caption-4">${esc(label)}</dt><dd class="v" data-n="${Number(q.price)}" data-d="${d}" data-pre="${money}" data-k="${esc(label)}">${money}${nf(q.price, d)}</dd><dd class="c ${cls}">${pctH(q.pct)}</dd></div>`;
 }
 function numbersRow() {
   const big = (q) => (q && q.price >= 1000 ? 0 : 2);
@@ -206,14 +275,18 @@ function topicBlocks() {
   const blocks = TOPICS.map((id) => D.sections.find((x) => x.id === id)).filter(Boolean).map((sec) => {
     const top = sec.stories.slice().sort((a, b) => b.score - a.score).filter((st) => !used.has(st.id)).slice(0, 3);
     top.forEach((st) => used.add(st.id));
-    const items = top.length ? `<ul class="heads">${top.map((st) => `<li><button type="button" class="head" data-open="${esc(st.id)}" data-in="${esc(sec.id)}">
-        <span class="h-t">${esc(st.title)}</span><span class="h-m caption-5">${esc(st.source)}, ${esc(shortAgo(st.published))}${st.sources.length > 1 ? `, ${st.sources.length} sources` : ""}</span></button></li>`).join("")}</ul>`
+    const items = top.length ? `<ul class="heads">${top.map((st) => `<li><button type="button" class="head${H.read[st.id] ? " seen" : ""}" data-open="${esc(st.id)}" data-in="${esc(sec.id)}" data-story="${esc(st.id)}">
+        <span class="h-t">${esc(st.title)}</span><span class="h-m caption-5">${esc(st.source)}, ${esc(shortAgo(st.published))}${(st.sources || []).length > 1 ? `, ${st.sources.length} sources` : ""}${isNew(st) ? '<span class="nu">, new</span>' : ""}<span class="rd">, read</span></span></button></li>`).join("")}</ul>`
       : `<p class="body-6 mute">No new stories here at the last update.</p>`;
     return `<section class="topic" aria-labelledby="t-${esc(sec.id)}"><div class="topic-h"><h3 class="title-1" id="t-${esc(sec.id)}">${esc(sec.title)}</h3>
       <a class="linkish body-5" href="#news/${esc(sec.id)}">More<span class="vh"> ${esc(sec.title)} news</span></a></div>${items}</section>`;
   });
+  const fresh = newStories().length;
+  const since = SEEN == null ? "" : istNow(new Date(SEEN)).iso === istNow().iso ? istFmt(SEEN, { hour: "numeric", minute: "2-digit" }) : istFmt(SEEN, LONG);
+  const lead = fresh ? `<p class="body-6"><span class="nu">${fresh} new ${fresh === 1 ? "story" : "stories"}</span> since your last visit, ${esc(since)}. <a class="linkish" href="#news/new">Show only those</a></p>`
+    : `<p class="body-6 mute">Select a headline to read it on the news page.</p>`;
   return `<section class="topics" aria-labelledby="topicsTitle"><h2 class="heading-5" id="topicsTitle">Headlines by topic</h2>
-    <p class="body-6 mute">Select a headline to read it on the news page.</p><div class="tgrid">${blocks.join("")}</div></section>`;
+    ${lead}<div class="tgrid">${blocks.join("")}</div></section>`;
 }
 function nextUp() {
   const t = istNow();
@@ -221,7 +294,15 @@ function nextUp() {
     && (e.kind === "news" || (e.impact === "high" && e.kind !== "ipo"))).slice(0, 3);
   return `<aside class="next" aria-labelledby="nextTitle"><h2 class="title-1" id="nextTitle">Coming up</h2>
     ${evs.length ? evList(evs, true, true) : `<p class="body-6 mute">No big event in the next few days.</p>`}
-    <p class="more"><a class="linkish body-5" href="#calendar">Full calendar</a></p></aside>`;
+    <p class="more"><a class="linkish body-5" href="#calendar">Full calendar</a></p>${todHTML()}</aside>`;
+}
+// Term of the day: one market term a day from the glossary, with a button to learn another.
+let todOff = 0;
+function todHTML() {
+  const day = Math.floor(noon(istNow().iso).getTime() / 864e5);
+  const [, , text, name] = GLOSS[(day + todOff) % GLOSS.length];
+  return `<section class="tod" aria-labelledby="todTitle"><h2 class="title-1" id="todTitle">Term of the day</h2>
+    <p class="title-3">${esc(name)}</p><p class="body-6 mute">${esc(text)}</p><p><button type="button" class="linkish body-5" id="todNext">Learn another term</button></p></section>`;
 }
 
 /* ---------------- today: the briefing in the reader's order ---------------- */
@@ -360,23 +441,123 @@ function renderToday() {
     <p class="caption-5 mute">${x ? esc(byline(B)) : "The morning briefing arrives after 7 am and the evening one after 4 pm."}</p></header>`;
   let parts = lastSessionPart(x, k) + expectPart(x) + chainsPart(x) + flowsPart(x) + companiesPart(x) + policyPart(x) + worldPart(x) + rupeeMini() + comingPart();
   if (x && (x.followups || []).length) parts += part("Following up", "From the last briefing", pts(x.followups));
+  parts += quizPart(x);
   h += `<div class="brief-grid"><nav class="toc" aria-label="Sections of the briefing"><ul id="tocList"></ul></nav><div class="brief-parts">${parts}</div></div>`;
   $("v-today").innerHTML = h;
   wireToc();
   glossary($("v-today"));
   placeTips();
+  rollNumbers($("v-today"));
+  growIn($("v-today"));
+}
+
+/* ---------------- test yourself: recall the cause and effect chains ---------------- */
+const hash = (str) => { let h = 2166136261; for (let k = 0; k < str.length; k++) h = Math.imul(h ^ str.charCodeAt(k), 16777619); return h >>> 0; };
+function shuffle(arr, seed) {   // the same order every time, so a saved answer keeps pointing at the same option
+  const a = arr.slice();
+  let x = seed || 1;
+  for (let k = a.length - 1; k > 0; k--) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; x >>>= 0; const j = x % (k + 1); [a[k], a[j]] = [a[j], a[k]]; }
+  return a;
+}
+function quizQs(x) {
+  const cs = ((x && x.chains) || []).filter((c) => (c.cause || "").trim() && (c.india_impact || "").trim());
+  if (cs.length < 2) return [];
+  return cs.slice(0, 6).map((c, i) => {
+    const others = cs.filter((_, j) => j !== i).map((o) => o.india_impact.trim());
+    const right = c.india_impact.trim();
+    const wrong = [others[i % others.length], others[(i + 1) % others.length]].filter((v, k, a) => v && v !== right && a.indexOf(v) === k);
+    const opts = shuffle([right, ...wrong], hash(`${i}|${c.cause}`));
+    return { c, opts, ok: opts.indexOf(right) };
+  });
+}
+const quizKey = () => briefFile || (B && B.generated_at) || "briefing";
+const quizScore = (qs, ans) => {
+  const done = qs.filter((_, i) => ans[i] != null).length, right = qs.filter((q, i) => ans[i] === q.ok).length;
+  return done === 0 ? `${qs.length} questions` : done < qs.length ? `${done} of ${qs.length} answered, ${right} right` : `${right} of ${qs.length} right`;
+};
+function quizItem(q, i, n, a, just) {
+  const done = a != null;
+  return `<li class="qz${done ? " done" : ""}" data-q="${i}"><p class="caption-5 mute">Question ${i + 1} of ${n}</p>
+    <p class="title-3">${esc(q.c.cause)}</p><p class="body-6 mute">What could this mean for India?</p>
+    <div class="qz-opts" role="group" aria-label="Answers to question ${i + 1}">${q.opts.map((o, k) => `<button type="button" class="qz-o${done && k === q.ok ? " right" : done && k === a ? " wrong" : ""}${just && k === a ? " just" : ""}" data-o="${k}"${done ? " disabled" : ""}>${esc(o)}</button>`).join("")}</div>
+    <div class="qz-res" tabindex="-1">${done ? `<p class="body-5 ${a === q.ok ? "up" : "down"}">${a === q.ok ? "Right." : "Not quite. The answer from the briefing is marked in green."}</p><p class="body-6">How it travels: ${esc(q.c.effect)}</p>${chips(q.c.ids)}` : ""}</div></li>`;
+}
+function quizPart(x) {
+  const qs = quizQs(x);
+  if (!qs.length) return "";
+  const ans = H.quiz[quizKey()] || {};
+  return part("Test yourself", "Answer from memory, then see how each event travels", `<p class="title-4 qz-score" id="qzScore">${quizScore(qs, ans)}</p>
+    <ol class="qz-list">${qs.map((q, i) => quizItem(q, i, qs.length, ans[i])).join("")}</ol>`);
+}
+function answer(btn) {
+  const li = btn.closest(".qz"), qs = quizQs(B && B.brief);
+  const i = Number(li.dataset.q), k = Number(btn.dataset.o), q = qs[i];
+  if (!q) return;
+  const key = quizKey(), ans = (H.quiz[key] = H.quiz[key] || {});
+  if (ans[i] != null) return;
+  ans[i] = k;
+  const keys = Object.keys(H.quiz);
+  if (keys.length > 12) delete H.quiz[keys[0]];
+  saveH();
+  const tpl = document.createElement("template");
+  tpl.innerHTML = quizItem(q, i, qs.length, k, true).trim();
+  const fresh = tpl.content.firstElementChild;
+  li.replaceWith(fresh);
+  fresh.querySelector(".qz-res").focus({ preventScroll: true });
+  $("qzScore").textContent = quizScore(qs, ans);
+}
+
+/* ---------------- motion that follows the data ----------------
+   Prices roll into place once per page load and again when an update changes them, with a short
+   green or red flash. Bars and range dots move in when they first come into view. All of it is off
+   when the device asks for reduced motion. */
+const prevPx = {};
+function rollNumbers(root) {
+  root.querySelectorAll("[data-n]").forEach((el) => {
+    const to = Number(el.dataset.n), k = el.dataset.k, d = Number(el.dataset.d), pre = el.dataset.pre || "";
+    const from = prevPx[k];
+    prevPx[k] = to;
+    if (calm.matches || !ok(to) || from === to) return;
+    if (from != null) el.classList.add(to > from ? "fl-up" : "fl-down");
+    const start = from == null ? to * 0.994 : from, t0 = performance.now(), dur = 900;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      el.textContent = pre + nf(start + (to - start) * e, d);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    el.textContent = pre + nf(start, d);
+    requestAnimationFrame(step);
+    setTimeout(() => { el.textContent = pre + nf(to, d); }, dur + 150);   // frames can pause in a background tab
+  });
+}
+let growObs = null;
+function growIn(root) {
+  if (calm.matches || !("IntersectionObserver" in window)) return;
+  if (!growObs) growObs = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("in"); growObs.unobserve(en.target); } }), { rootMargin: "0px 0px -8% 0px" });
+  root.querySelectorAll(".bars, .flows, .rng").forEach((el) => { el.classList.add("grow"); growObs.observe(el); });
 }
 
 // Plain meanings for a few market terms, attached to the first place each appears on Today.
 const GLOSS = [
-  ["bps", /\b(bps|basis points?)\b/i, "Basis points. One basis point is 0.01 percentage point, so 25 bps is 0.25%."],
-  ["fii", /\b(FIIs?|FPIs?)\b/, "Foreign institutional investors: overseas funds that buy and sell Indian shares. Also called FPIs."],
-  ["dii", /\bDIIs?\b/, "Domestic institutional investors: Indian mutual funds, insurers, banks and pension funds."],
-  ["w52", /\b52[\s-]?(week|wk)s?\b/i, "52 week range: the lowest and highest price over the past year."],
+  ["bps", /\b(bps|basis points?)\b/i, "Basis points. One basis point is 0.01 percentage point, so 25 bps is 0.25%.", "Basis points"],
+  ["fii", /\b(FIIs?|FPIs?)\b/, "Foreign institutional investors: overseas funds that buy and sell Indian shares. Also called FPIs.", "FII and FPI"],
+  ["dii", /\bDIIs?\b/, "Domestic institutional investors: Indian mutual funds, insurers, banks and pension funds.", "DII"],
+  ["w52", /\b52[\s-]?(week|wk)s?\b/i, "52 week range: the lowest and highest price over the past year.", "52 week range"],
+  ["repo", /\brepo rate\b/i, "The rate at which the RBI lends to banks. A cut makes loans cheaper. A rise makes borrowing dearer to fight inflation.", "Repo rate"],
+  ["cpi", /\b(CPI|retail inflation)\b/, "Consumer price inflation: how fast prices rise compared with a year ago. The RBI aims to keep it near 4%, within 2% to 6%.", "CPI inflation"],
+  ["gdp", /\bGDP\b/, "Gross domestic product: the value of everything an economy produces. Quarterly GDP growth shows how fast India is expanding.", "GDP"],
+  ["pe", /\bP\/E\b/, "Price to earnings: the share price divided by a year of profit per share. A higher P/E means investors pay more for each rupee of profit.", "P/E ratio"],
+  ["gift", /\bGIFT Nifty\b/, "Nifty futures traded at GIFT City in Gujarat for longer hours than NSE. Before 9:15 am it hints at how the Nifty may open.", "GIFT Nifty"],
+  ["ipo", /\bIPOs?\b/, "Initial public offering: a company selling shares to the public for the first time and listing on an exchange.", "IPO"],
+  ["sip", /\bSIPs?\b/, "Systematic investment plan: a fixed sum put into a mutual fund every month. SIP money keeps domestic funds buying.", "SIP"],
+  ["yield", /\b(bond|Treasury|gilt) yields?\b/i, "The yearly return on a government bond at today's price. Rising yields make borrowing dearer and shares less attractive by comparison.", "Bond yield"],
+  ["fiscal", /\bfiscal deficit\b/i, "How much more the government spends than it earns in a year, shown as a share of GDP. The gap is filled by borrowing.", "Fiscal deficit"],
+  ["brent", /\bBrent\b/, "The global benchmark price for crude oil. India imports most of its oil, so a rise weakens the rupee and pushes up inflation.", "Brent crude"],
+  ["vix", /\bIndia VIX\b/, "A fear gauge worked out from Nifty option prices: how much movement traders expect over the next 30 days. Below 13 is calm, above 20 is nervous.", "India VIX"],
 ];
 function glossary(root) {
   if (!root) return;
-  const skip = "button, a, h1, h2, h3, h4, th, select, summary, nav, .gl, .vh, .scroll, [role=img], [aria-hidden=true]";
+  const skip = "button, a, h1, h2, h3, h4, th, select, summary, nav, .gl, .vh, .scroll, .nums, .tod, .qz, [role=img], [aria-hidden=true]";
   for (const [key, re, text] of GLOSS) {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => n.parentElement.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -550,6 +731,8 @@ function currentStories() {
       const t = `${s.title} ${s.summary} ${s.source}`.toLowerCase();
       if (!seen.has(s.id) && words.every((w) => t.includes(w))) { seen.add(s.id); list.push(s); }
     }
+  } else if (S.sec === "new") {
+    list = newStories();
   } else {
     list = (D.sections.find((s) => s.id === S.sec) || { stories: [] }).stories.slice();
     if (S.country) list = list.filter((s) => (s.countries || []).includes(S.country));
@@ -565,11 +748,11 @@ function renderFilters() {
   $("filters").innerHTML = [`<button type="button" class="f" data-c="" aria-pressed="${!S.country}">All countries</button>`]
     .concat(names.map((c) => `<button type="button" class="f" data-c="${esc(c)}" aria-pressed="${S.country === c}">${esc(c)} ${count[c]}</button>`)).join("");
 }
-const itemHTML = (s) => `<li class="story-i" data-id="${esc(s.id)}">
+const itemHTML = (s) => `<li class="story-i${H.read[s.id] ? " seen" : ""}" data-id="${esc(s.id)}" data-story="${esc(s.id)}">
   <button type="button" class="s-btn"${wide.matches ? (s.id === S.sel ? ' aria-current="true"' : "") : ' aria-expanded="false"'}>
     <span class="s-time" title="${esc(istFmt(s.published, LONG))}">${esc(shortAgo(s.published))}</span>
     <span><span class="s-title">${esc(s.title)}</span>
-      <span class="s-meta"><span>${esc(s.source)}</span>${s.sources.length > 1 ? `<span>${s.sources.length} sources</span>` : ""}${s.explainer ? `<span class="tag">Explained</span>` : ""}${s.top ? `<span class="tag">In the briefing</span>` : ""}</span>
+      <span class="s-meta">${isNew(s) ? `<span class="tag nu">New</span>` : ""}<span>${esc(s.source)}</span>${(s.sources || []).length > 1 ? `<span>${s.sources.length} sources</span>` : ""}${s.explainer ? `<span class="tag">Explained</span>` : ""}${s.top ? `<span class="tag">In the briefing</span>` : ""}<span class="rd">Read</span></span>
       ${s.summary ? `<span class="s-sum">${esc(s.summary)}</span>` : ""}</span>
   </button></li>`;
 function renderReader() {
@@ -579,21 +762,25 @@ function renderReader() {
 }
 function renderNews() {
   const sec = D.sections.find((s) => s.id === S.sec);
-  $("secTabs").innerHTML = D.sections.map((s) => `<button type="button" data-sec="${esc(s.id)}" aria-pressed="${!S.q && s.id === S.sec}">${esc(SHORT[s.id] || s.title)}</button>`).join("");
+  const nNew = newStories().length, inNew = !S.q && S.sec === "new";
+  $("secTabs").innerHTML = (nNew || inNew ? `<button type="button" data-sec="new" aria-pressed="${inNew}">New for you${nNew ? ` <span class="nu">${nNew}</span>` : ""}</button>` : "")
+    + D.sections.map((s) => `<button type="button" data-sec="${esc(s.id)}" aria-pressed="${!S.q && s.id === S.sec}">${esc(SHORT[s.id] || s.title)}</button>`).join("");
   const list = currentStories();
-  $("newsTitle").textContent = S.q ? "Search results" : sec ? sec.title : "News";
+  $("newsTitle").textContent = S.q ? "Search results" : inNew ? "New since your last visit" : sec ? sec.title : "News";
   $("newsCount").textContent = S.q
     ? `${list.length} ${list.length === 1 ? "story matches" : "stories match"} “${S.q}” across all sections`
+    : inNew ? `${list.length} unread ${list.length === 1 ? "story" : "stories"} published since ${SEEN ? istFmt(SEEN, LONG) : "your last visit"}`
     : `${list.length} stories, updated ${istFmt(D.generated_at, { hour: "numeric", minute: "2-digit" })}`;
   renderFilters();
   if (wide.matches && (!S.sel || !list.some((s) => s.id === S.sel))) {
     const first = list.find((s) => s.explainer) || list[0];
     S.sel = first ? first.id : null;
   }
-  const hot = !S.q ? (D.hot || []).filter((id) => lookup[id]).slice(0, 5) : [];
+  const hot = !S.q && !inNew ? (D.hot || []).filter((id) => lookup[id]).slice(0, 5) : [];
   const hotHTML = hot.length ? `<li class="hotlist"><h3 class="title-3">Most covered right now</h3><ol>${hot.map((id) => `<li><button type="button" class="hot-item" data-id="${esc(id)}"><b>${esc(lookup[id].source)}</b><span>${esc(lookup[id].title)}</span></button></li>`).join("")}</ol></li>` : "";
   $("list").innerHTML = hotHTML + (list.length ? list.map(itemHTML).join("")
     : S.q ? `<li class="empty"><h3 class="heading-6">No stories match “${esc(S.q)}”</h3><p class="body-6 mute">Try a company name or a shorter word.</p></li>`
+    : inNew ? `<li class="empty"><h3 class="heading-6">You are all caught up</h3><p class="body-6 mute">Every story published since your last visit is read. New headlines arrive every 30 minutes.</p></li>`
     : `<li class="empty"><h3 class="heading-6">No stories here right now</h3><p class="body-6 mute">New headlines arrive every 30 minutes.</p></li>`);
   if (wide.matches) renderReader();
 }
@@ -611,6 +798,7 @@ function revealOpen() {
       li.appendChild(div);
       btn.setAttribute("aria-expanded", "true");
     }
+    markRead(li.dataset.id);
     const y = li.getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 80 : 16);
     scrollTo({ top: Math.max(0, y), behavior: "auto" });
     btn.focus({ preventScroll: true });
@@ -631,15 +819,59 @@ function exHTML(s, mode) {
   }
   const others = (s.sources || []).filter((o) => o.link !== s.link);
   if (others.length) h += `<p class="caption-5 mute">Also covered by ${others.map((o) => `<a href="${esc(o.link)}" target="_blank" rel="noopener noreferrer">${esc(o.source)}</a>`).join(", ")}</p>`;
-  h += `<a class="read" href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">Read the full article on ${esc(s.source)} <svg class="i" aria-hidden="true"><use href="#i-out"/></svg></a></div>`;
-  return h;
+  h += `<a class="read" href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">Read the full article on ${esc(s.source)} <svg class="i" aria-hidden="true"><use href="#i-out"/></svg></a>`;
+  const m = mode || "inline", nx = nextUnread(s.id, m);
+  if (nx) h += `<button type="button" class="nx" data-next="${esc(nx.id)}" data-mode="${m}"><span class="caption-5 mute">Next unread story</span><span class="title-3">${esc(nx.title)}</span></button>`;
+  return h + "</div>";
+}
+// The next story you have not read: the list on screen, or the most covered stories when reading from a source link.
+function nextUnread(id, mode) {
+  if (!D) return null;
+  let list;
+  if (mode === "sheet" || S.view !== "news") {
+    const hot = (D.hot || []).map((x) => lookup[x]).filter(Boolean);
+    list = [...new Set([...hot, ...allStories().sort((a, b) => (b.explainer ? 1 : 0) - (a.explainer ? 1 : 0) || b.score - a.score)])];
+  } else list = currentStories();
+  const i = list.findIndex((x) => x.id === id);
+  const order = i < 0 ? list : list.slice(i + 1).concat(list.slice(0, i));
+  return order.find((x) => x.id !== id && !H.read[x.id]) || null;
+}
+const findLi = (id) => [...document.querySelectorAll("#list .story-i")].find((li) => li.dataset.id === id);
+function expand(li) {
+  const div = document.createElement("div");
+  div.className = "exp";
+  div.innerHTML = exHTML(lookup[li.dataset.id], false);
+  li.appendChild(div);
+  li.querySelector(".s-btn").setAttribute("aria-expanded", "true");
+  markRead(li.dataset.id);
+}
+function select(id, scroll) {
+  S.sel = id;
+  document.querySelectorAll(".s-btn[aria-current]").forEach((b) => b.removeAttribute("aria-current"));
+  const li = findLi(id);
+  if (li) { li.querySelector(".s-btn").setAttribute("aria-current", "true"); if (scroll) li.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+  renderReader();
+  markRead(id);
+}
+function goNext(id, mode) {
+  if (mode === "sheet") { openSheet(id); return; }
+  if (mode === "reader") { select(id, true); return; }
+  document.querySelectorAll("#list .exp").forEach((e) => { e.closest(".story-i").querySelector(".s-btn").setAttribute("aria-expanded", "false"); e.remove(); });
+  const li = findLi(id);
+  if (!li) { openSheet(id); return; }
+  expand(li);
+  const y = li.getBoundingClientRect().top + scrollY - (innerWidth >= 1024 ? 80 : 16);
+  scrollTo({ top: Math.max(0, y), behavior: calm.matches ? "auto" : "smooth" });
+  li.querySelector(".s-btn").focus({ preventScroll: true });
 }
 function openSheet(id) {
   const s = story(id);
   if (!s) return;
   $("sheetBody").innerHTML = `<button type="button" class="x" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>${exHTML(s, "sheet")}`;
   const dlg = $("sheet");
-  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+  if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); }
+  else { dlg.scrollTop = 0; $("sheetBody").querySelector(".x").focus(); }   // a second showModal would throw
+  markRead(id);
 }
 
 /* ---------------- alerts (Telegram) ---------------- */
@@ -706,7 +938,7 @@ function route(scroll) {
   if (D.sections.some((s) => s.id === v)) { sub = v; v = "news"; }
   if (v === "brief" || !VIEWS.includes(v)) v = "today";
   S.view = v;
-  if (v === "news" && sub && D.sections.some((s) => s.id === sub) && sub !== S.sec) { S.sec = sub; S.country = ""; S.sel = null; S.q = ""; $("q").value = ""; }
+  if (v === "news" && sub && (sub === "new" || D.sections.some((s) => s.id === sub)) && sub !== S.sec) { S.sec = sub; S.country = ""; S.sel = null; S.q = ""; $("q").value = ""; }
   show(scroll);
 }
 
@@ -870,21 +1102,25 @@ function renderHeader() {
 let booted = false;
 async function boot() {
   indexStories();
+  recordVisit();
   renderHeader();
   await loadBrief(D.latest_briefing);
   renderDay();
+  renderHabit();
   route(false);
   if (!booted) {
     booted = true;
     setInterval(tick, 30 * 1000);
     setInterval(refresh, 10 * 60 * 1000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); refresh(); } });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) markSeen(); else { tick(); refresh(); } });
+    addEventListener("pagehide", markSeen);
   }
 }
 function tick() {
   if (!D) return;
   const changed = renderDay();
   renderHeader();
+  if (!H.days.includes(istNow().iso)) { recordVisit(); renderHabit(); }
   if (changed && S.view === "today") renderToday();
 }
 let lastCheck = Date.now();
@@ -953,6 +1189,11 @@ document.addEventListener("click", (e) => {
       return;
     }
   }
+  const nx = e.target.closest(".nx");
+  if (nx) { goNext(nx.dataset.next, nx.dataset.mode); return; }
+  const qo = e.target.closest(".qz-o");
+  if (qo && !qo.disabled) { answer(qo); return; }
+  if (e.target.closest("#todNext")) { todOff++; const a = document.querySelector(".tod"); if (a) a.outerHTML = todHTML(); $("todNext").focus(); return; }
   const chip = e.target.closest(".chip, .hot-item");
   if (chip) { openSheet(chip.dataset.id); return; }
   if (e.target.closest(".x")) { $("sheet").close(); return; }
@@ -968,6 +1209,7 @@ document.addEventListener("click", (e) => {
   }
   const hd = e.target.closest("[data-open]");
   if (hd && lookup[hd.dataset.open]) {
+    markRead(hd.dataset.open);
     S.todayY = scrollY; S.sec = hd.dataset.in; S.sel = hd.dataset.open; S.open = hd.dataset.open; S.q = ""; S.country = ""; S.sort = "top";
     $("q").value = ""; $("sTop").setAttribute("aria-pressed", "true"); $("sNew").setAttribute("aria-pressed", "false");
     location.hash = `#news/${S.sec}`;
@@ -1013,20 +1255,10 @@ $("list").addEventListener("click", (e) => {
   if (!btn) return;
   const li = btn.closest(".story-i");
   const id = li.dataset.id;
-  if (wide.matches) {
-    S.sel = id;
-    document.querySelectorAll(".s-btn[aria-current]").forEach((b) => b.removeAttribute("aria-current"));
-    btn.setAttribute("aria-current", "true");
-    renderReader();
-    return;
-  }
+  if (wide.matches) { select(id, false); return; }
   const open = li.querySelector(".exp");
   if (open) { open.remove(); btn.setAttribute("aria-expanded", "false"); return; }
-  const div = document.createElement("div");
-  div.className = "exp";
-  div.innerHTML = exHTML(lookup[id], false);
-  li.appendChild(div);
-  btn.setAttribute("aria-expanded", "true");
+  expand(li);
 });
 wide.addEventListener("change", () => { if (D && S.view === "news") renderNews(); });
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); });
@@ -1078,6 +1310,16 @@ document.addEventListener("focusin", (e) => { const g = e.target.closest && e.ta
 document.addEventListener("mouseover", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g && !g.contains(e.relatedTarget)) placeTip(g); });
 document.addEventListener("mouseout", (e) => { const g = e.target.closest && e.target.closest(".gl"); if (g && !g.contains(e.relatedTarget)) g.classList.remove("quiet"); });
 window.addEventListener("hashchange", () => { if (D) route(true); });
+let progTick = false;
+addEventListener("scroll", () => {
+  if (progTick) return;
+  progTick = true;
+  requestAnimationFrame(() => {
+    progTick = false;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    $("progress").style.setProperty("--p", max > 0 ? Math.min(1, Math.max(0, scrollY / max)).toFixed(4) : "0");
+  });
+}, { passive: true });
 new IntersectionObserver(([en]) => document.querySelector(".nav").classList.toggle("stuck", !en.isIntersecting)).observe(document.querySelector(".nav-sentinel"));
 
 start();
