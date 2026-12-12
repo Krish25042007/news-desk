@@ -35,6 +35,12 @@ import telegram  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "site" / "data"
 BRIEF_DIR = DATA / "briefings"
+TRIES_FILE = ROOT / "state" / "ai_tries.json"
+# A briefing slot (one morning or one evening) gets at most this many tries that use Gemini tokens
+# and still end without a saved briefing. Then it waits for the next slot, so a fault nobody is
+# around to fix cannot burn the free quota every 25 minutes. Tries where every model is only busy
+# use no tokens and are not limited.
+MAX_SPENT_TRIES = 2
 IST = timezone(timedelta(hours=5, minutes=30))
 SECTION_TITLES = {s["id"]: s["title"] for s in S.SECTIONS}
 
@@ -260,7 +266,7 @@ def keep_valid(points, valid):
 def clean_brief(b, valid):
     b = b if isinstance(b, dict) else {}
     clean = {"headline": str(b.get("headline", "")).strip(), "summary": str(b.get("summary", "")).strip()}
-    mk = b.get("market") or {}
+    mk = b.get("market") if isinstance(b.get("market"), dict) else {}
     clean["market"] = {"title": str(mk.get("title", "")), "paragraphs": [str(p) for p in mk.get("paragraphs", []) if p][:5]}
     for k in ("drivers", "chains", "watch", "policy", "corporate", "commodities", "followups"):
         clean[k] = keep_valid(b.get(k), valid)
@@ -271,7 +277,7 @@ def clean_brief(b, valid):
             world.append({"region": str(w.get("region", "Global")), "points": pts})
     clean["world"] = world
     picks = {}
-    for sec, ids in (b.get("picks") or {}).items():
+    for sec, ids in (b.get("picks") if isinstance(b.get("picks"), dict) else {}).items():
         if sec in SECTION_TITLES and isinstance(ids, list):
             picks[sec] = [i for i in ids if i in valid]
     clean["picks"] = picks
@@ -345,7 +351,8 @@ def make_briefing(mode, ist, m, by_section, prev, earlier=None):
             batch.append({"id": i, "title": st["title"], "src": src, "time": ist_str(st["published"]),
                           "section": SECTION_TITLES[st["section"]], "text": txt, "full": is_full})
         try:
-            out, used = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM, models=S.EXPLAIN_MODELS)
+            out, used = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM, max_tokens=24000,
+                               models=S.EXPLAIN_MODELS)
             explain_models.add(used)
             for e in out.get("explainers", []):
                 if isinstance(e, dict) and e.get("id") in texts:
@@ -420,7 +427,13 @@ def main():
 
     index = load_json(BRIEF_DIR / "index.json", [])
     mode = decide_mode(args.briefing, ist, index)
-    if mode and os.environ.get("GEMINI_API_KEY"):
+    slot = f"{ist:%Y-%m-%d}-{'am' if mode == 'morning' else 'pm'}"
+    tries = load_json(TRIES_FILE, {})
+    spent_tries = tries.get(slot, {}).get("spent", 0)
+    if mode and args.briefing == "auto" and spent_tries >= MAX_SPENT_TRIES:
+        print(f"Briefing {slot} skipped: {spent_tries} tries already used Gemini tokens without a usable "
+              f"briefing. The next briefing slot tries again; Run workflow with a briefing choice forces one.")
+    elif mode and os.environ.get("GEMINI_API_KEY"):
         prev = load_json(BRIEF_DIR / index[0]["file"], None) if index else None
         try:
             b = make_briefing(mode, ist, m, by_section, prev, earlier_explainers(index))
@@ -432,8 +445,17 @@ def main():
             index.sort(key=lambda x: x["generated_at"], reverse=True)
             save_json(BRIEF_DIR / "index.json", index)
             print(f"  saved {fname}")
-        except ai.AIError as err:
-            print("AI briefing failed, keeping the last one:", err)
+        except Exception as err:  # noqa: BLE001  any fault: keep the last briefing, finish the run
+            kind = "" if isinstance(err, ai.AIError) else f"{err.__class__.__name__}: "
+            print(f"AI briefing failed, keeping the last one: {kind}{err}"[:1500])
+            rec = tries.setdefault(slot, {"spent": 0, "free": 0})
+            rec["spent" if ai.USAGE["calls"] else "free"] += 1
+            tries = dict(sorted(tries.items())[-6:])
+            save_json(TRIES_FILE, tries)
+            print(f"  tries for {slot} that used tokens: {rec['spent']} of {MAX_SPENT_TRIES}")
+        u = ai.USAGE
+        print(f"Gemini use this run: {u['calls']} answers, {u['in']} in / {u['out']} out / "
+              f"{u['thinking']} thinking tokens")
     elif mode:
         print("Briefing due but GEMINI_API_KEY is not set; skipping AI.")
 

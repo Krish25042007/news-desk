@@ -15,16 +15,36 @@ class AIError(Exception):
     pass
 
 
+# Every token Google reports in this run, answers that could not be used included.
+USAGE = {"calls": 0, "in": 0, "out": 0, "thinking": 0}
+
+
+def _count(usage):
+    USAGE["calls"] += 1
+    USAGE["in"] += usage.get("promptTokenCount") or 0
+    USAGE["out"] += usage.get("candidatesTokenCount") or 0
+    USAGE["thinking"] += usage.get("thoughtsTokenCount") or 0
+
+
 def _parse_json(text):
+    """Read the model's JSON. Small slips (a raw line break inside a string, a comma before a
+    closing bracket) are forgiven, so an answer Google already counted is not thrown away."""
     text = text.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        if start >= 0 and end > start:
-            return json.loads(text[start:end + 1])
-        raise
+    start, end = text.find("{"), text.rfind("}")
+    tries = [text]
+    if start >= 0 and end > start:
+        tries.append(text[start:end + 1])
+    for t in list(tries):
+        tries.append(re.sub(r",(\s*[}\]])", r"\1", t))
+    first = None
+    for t in tries:
+        for strict in (True, False):
+            try:
+                return json.loads(t, strict=strict)
+            except json.JSONDecodeError as e:
+                first = first or e
+    raise first
 
 
 def _quota(err):
@@ -84,6 +104,7 @@ def ask(prompt, system, max_tokens=65000, models=None):
                         time.sleep(wait + 2)  # a short limit: the same model is free again soon
                         continue
                 break  # quota / not found: next model
+            _count(d.get("usageMetadata") or {})
             try:
                 cand = d["candidates"][0]
                 text = "".join(p.get("text", "") for p in cand["content"]["parts"] if not p.get("thought"))

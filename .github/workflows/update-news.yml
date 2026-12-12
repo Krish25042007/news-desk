@@ -81,8 +81,10 @@ jobs:
           REQUIRE_PASSWORD: "1"   # never publish unencrypted
         run: python -u scripts/build.py --briefing "${{ github.event.inputs.briefing || 'auto' }}"
 
+      # Runs even if the step above failed later on, so a briefing already written is kept and
+      # never paid for twice.
       - name: Save new briefings and the Telegram link to the repository
-        if: steps.setup.outputs.ok == 'true'
+        if: ${{ !cancelled() && steps.setup.outputs.ok == 'true' }}
         run: |
           git config user.name "news-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -100,6 +100,12 @@ stops, the hourly schedule in `timer.yml` restarts it, or press Actions → Time
 - **One feed failing** doesn't stop the rest. The page footer lists feeds that didn't respond.
   RBI's own site often refuses GitHub's servers (error 418), so its feed shows as `skip` in the log;
   RBI news still arrives through BusinessLine and Economic Times banking feeds (`bl_rbi`, `et_rbi`).
+- **A briefing was skipped** and the log says "tries already used Gemini tokens": two tries for that
+  morning or evening got an answer from Gemini but still could not save a briefing. To protect your free
+  quota it stops there, and the next morning or evening tries again on its own. To force one now:
+  Actions → Update news → Run workflow → pick morning or evening.
+- **How many tokens a briefing used**: open an Update news run around 7 AM or 4 PM IST and look for the
+  line "Gemini use this run". Your Google totals are on the usage page of Google AI Studio.
 - **GitHub pauses schedules** in repositories with no activity for 60 days. The twice-daily briefing commits
   count as activity, so this shouldn't happen. If it does, Actions → Update news → "Enable workflow".
 
