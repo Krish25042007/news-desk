@@ -64,7 +64,7 @@ plain style, all kept in this browser only (localStorage keys nd-habit and nd-se
   3. On the calendar today, only when there is something today.
   4. Today's news by topic: every section that has stories today, three headlines each with Show all, read down
      the first column and then the second. Empty topics are left out.
-- **2. News:** yesterday's stories by topic, the same way, then The full briefing with its picker and reading time:
+- **2. News:** yesterday's stories by topic, the same way, then The full briefing with its picker (today, yesterday and the day before only, six at most, as the reader asked on 2026-12-13) and reading time:
   last session (prose, Nifty ranges, breadth, sector bars), what to watch (only for a briefing that is not on
   Today), cause and effect, sentiment and flows, companies, government with RBI and SEBI, world and bullion,
   following up, Test yourself, Term of the day. Calendar lists, the rupee table and the world price table are

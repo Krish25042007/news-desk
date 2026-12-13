@@ -6,8 +6,8 @@ Run:  python scripts/build.py                 (hourly: news + markets, AI briefi
 
 Writes:
   site/data/latest.json                 everything the page shows
-  site/data/briefings/<date>-am|pm.json the AI briefings (kept forever, small)
-  site/data/briefings/index.json        list of briefings for the archive menu
+  site/data/briefings/<date>-am|pm.json the AI briefings: today, yesterday and the day before only
+  site/data/briefings/index.json        list of those briefings for the briefing menu
   state/telegram.json                   Telegram link and what was already sent (only with TELEGRAM_BOT_TOKEN)
 """
 import argparse
@@ -17,6 +17,7 @@ import math
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -42,6 +43,9 @@ TRIES_FILE = ROOT / "state" / "ai_tries.json"
 # around to fix cannot burn the free quota every 25 minutes. Tries where every model is only busy
 # use no tokens and are not limited.
 MAX_SPENT_TRIES = 2
+# Briefings kept: today, yesterday and the day before (India time), morning and evening, so at most 6.
+# Older ones are deleted on every run. The newest briefing always stays, so the page is never empty.
+KEEP_DAYS = 3
 IST = timezone(timedelta(hours=5, minutes=30))
 SECTION_TITLES = {s["id"]: s["title"] for s in S.SECTIONS}
 
@@ -329,6 +333,24 @@ def clean_brief(b, valid):
 
 
 # ---------------------------------------------------------------- briefing
+def prune_briefings(index, today):
+    """Drop briefings older than the day before yesterday, from the list and from the disk."""
+    first = (today - timedelta(days=KEEP_DAYS - 1)).isoformat()
+    newest = index[0]["file"] if index else None
+    keep = [x for x in index if x["date"] >= first or x["file"] == newest]
+    gone = []
+    for f in sorted(BRIEF_DIR.glob("*.json")):
+        m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-(am|pm)\.json", f.name)
+        if m and m.group(1) < first and f.name != newest:
+            f.unlink()
+            gone.append(f.name)
+    if len(keep) != len(index):
+        save_json(BRIEF_DIR / "index.json", keep)
+    if gone:
+        print(f"Old briefings removed (only {first} onwards are kept): {', '.join(gone)}")
+    return keep
+
+
 def earlier_explainers(index, n=3):
     """Explainers from the last few briefings, newest last so it wins."""
     out = {}
@@ -380,6 +402,7 @@ def make_briefing(mode, ist, m, by_section, prev, earlier=None):
     reused = len(explainers)
     explain_models = set()
     batch_size = 12
+    batches = []
     for n in range(0, len(fresh), batch_size):
         batch = []
         for i in fresh[n:n + batch_size]:
@@ -387,21 +410,38 @@ def make_briefing(mode, ist, m, by_section, prev, earlier=None):
             st = lookup[i]
             batch.append({"id": i, "title": st["title"], "src": src, "time": ist_str(st["published"]),
                           "section": SECTION_TITLES[st["section"]], "text": txt, "full": is_full})
+        batches.append(batch)
+
+    def explain(batch, models):
+        out, used = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM, max_tokens=24000, models=models)
+        explain_models.add(used)
+        for e in out.get("explainers", []):
+            if isinstance(e, dict) and e.get("id") in texts:
+                explainers[e["id"]] = {
+                    "what": [str(p) for p in e.get("what", []) if p][:4],
+                    "why": str(e.get("why", "")), "impact": str(e.get("impact", "")),
+                    "numbers": [str(x) for x in e.get("numbers", []) if x][:4],
+                    "from": "full article" if texts[e["id"]][1] else "summary only",
+                    "via": texts[e["id"]][2],
+                }
+
+    failed = []
+    for batch in batches:
         try:
-            out, used = ai.ask(ai.explain_prompt(batch), ai.EXPLAIN_SYSTEM, max_tokens=24000,
-                               models=S.EXPLAIN_MODELS)
-            explain_models.add(used)
-            for e in out.get("explainers", []):
-                if isinstance(e, dict) and e.get("id") in texts:
-                    explainers[e["id"]] = {
-                        "what": [str(p) for p in e.get("what", []) if p][:4],
-                        "why": str(e.get("why", "")), "impact": str(e.get("impact", "")),
-                        "numbers": [str(x) for x in e.get("numbers", []) if x][:4],
-                        "from": "full article" if texts[e["id"]][1] else "summary only",
-                        "via": texts[e["id"]][2],
-                    }
+            explain(batch, S.EXPLAIN_MODELS)
         except ai.AIError as err:
             print("  explainer batch failed:", err)
+            failed.append(batch)
+    # Busy spells are short: one more try for a failed batch a minute later, on Flash Lite only
+    # (500 a day), so a busy moment does not leave a dozen stories without an explainer.
+    if failed:
+        print(f"  trying {len(failed)} failed explainer batch(es) again in 60s")
+        time.sleep(60)
+        for batch in failed:
+            try:
+                explain(batch, S.EXPLAIN_MODELS[:1])
+            except ai.AIError as err:
+                print("  explainer batch failed again, those stories go without:", err)
     print(f"  {len(explainers) - reused} explainers written, {reused} reused")
 
     cited = set(explainers)
@@ -501,6 +541,8 @@ def main():
     elif mode:
         print("Briefing due but GEMINI_API_KEY is not set; skipping AI.")
 
+    index = prune_briefings(index, ist.date())
+
     # explainers from today's briefings (and the latest one) attach to stories
     explainers = {}
     latest_brief = None
@@ -529,7 +571,7 @@ def main():
         "sections": sections,
         "hot": hot_news(by_section, now),
         "latest_briefing": index[0]["file"] if index else None,
-        "briefings": index[:60],
+        "briefings": index,
         "politics_hidden": dropped,
         "fx": rates,
         "calendar": cal,

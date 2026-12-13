@@ -63,7 +63,7 @@ scripts/markets.py   fetches the market numbers
 scripts/ai.py        talks to Gemini (the instructions to the AI are here)
 scripts/lock.py      encrypts the data with your password
 site/                the web page (index.html, style.css, app.js)
-site/data/           data the page reads; briefings/ keeps every briefing forever
+site/data/           data the page reads; briefings/ keeps only today, yesterday and the day before (6 at most)
 .github/workflows/update-news.yml   builds and publishes the page (and GitHub's own schedule, as a backup)
 .github/workflows/timer.yml         the heartbeat that starts Update news about every 30 minutes
 ```
