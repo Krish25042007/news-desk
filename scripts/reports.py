@@ -447,6 +447,14 @@ def make(rep, now, m, digests, weeklies, days, flows, usd_series):
         if not mine and not mine_w:
             raise NoMaterial("no briefings or weekly reports for this month")
         f = figures(rep, m, days, flows, usd_series)
+    # NSE sometimes refuses a GitHub server for a whole run. A report without its index figures is not
+    # written (no Gemini call is made): the next run, 30 minutes on, tries again. Only once the period is
+    # more than three days past is it written without them, so a report is never lost.
+    if not (f["nifty_path"] if rep["kind"] == "week" else f["indices"]):
+        today = (now + timedelta(hours=5, minutes=30)).date()
+        if today <= date.fromisoformat(end) + timedelta(days=3):
+            raise NoMaterial("NSE gave no index figures this run; the next run tries again")
+        print("  NSE gave no index figures; written without them, as the period ended more than three days ago")
     mine.sort(key=lambda d: d.get("generated_at", ""))
     if mine:
         parts.append("=== BRIEFINGS ===" if rep["kind"] == "week" else "=== BRIEFINGS NOT COVERED BY A WEEKLY REPORT ===")

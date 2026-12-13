@@ -126,7 +126,8 @@ stops, the hourly schedule in `timer.yml` restarts it, or press Actions → Time
   Actions → Update news → Run workflow → pick morning or evening.
 - **A report is missing** on a Saturday or the 1st: the log of the first Update news run after 10 AM IST says
   why. "is due; it waits for the next run" means that run wrote a briefing, and the next run writes the report.
-  "not written: no briefings" means no briefing was saved that week, so there was nothing to report. "tries
+  "not written: no briefings" means no briefing was saved that week, so there was nothing to report. "NSE gave
+  no index figures" means NSE refused GitHub's server for that run; the next run tries again on its own. "tries
   already used Gemini tokens" works like the briefing guard above. To write it now, see Common changes.
 - **How many tokens a briefing used**: open an Update news run around 7 AM or 4 PM IST and look for the
   line "Gemini use this run". Your Google totals are on the usage page of Google AI Studio.
