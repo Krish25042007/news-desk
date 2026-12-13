@@ -4,18 +4,24 @@ on:
   schedule:
     # Every 30 minutes: fresh headlines, prices, calendar, currencies and the hot-news ticker.
     # The run at 7:07 AM IST writes the morning briefing, the one at 4:07 PM IST the evening briefing.
+    # The first run after 10 AM IST on Saturday writes the weekly report, on the 1st the monthly one.
     - cron: "7,37 * * * *"
     # Two more runs an hour on weekdays from 8:52 AM to 4:22 PM IST, so market alerts come within about 15 minutes.
     - cron: "22,52 3-10 * * 1-5"
   push:                      # rebuild straight away when the code changes
     branches: [main]
-    paths-ignore: ["site/data/briefings/**", "state/**", ".claude/**", "README.md"]
+    paths-ignore: ["site/data/briefings/**", "site/data/reports/**", "state/**", ".claude/**", "README.md"]
   workflow_dispatch:         # lets you press "Run workflow" on GitHub
     inputs:
       briefing:
         description: "Write an AI briefing now?"
         type: choice
         options: [auto, morning, evening, none]
+        default: auto
+      report:
+        description: "Write the weekly or monthly report now? (auto writes the last week on Saturday and the last month on the 1st, after 10 AM IST)"
+        type: choice
+        options: [auto, week, month, none]
         default: auto
 
 permissions:
@@ -79,16 +85,20 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}   # optional: morning digest and alerts
           REQUIRE_PASSWORD: "1"   # never publish unencrypted
-        run: python -u scripts/build.py --briefing "${{ github.event.inputs.briefing || 'auto' }}"
+        run: >
+          python -u scripts/build.py
+          --briefing "${{ github.event.inputs.briefing || 'auto' }}"
+          --report "${{ github.event.inputs.report || 'auto' }}"
 
       # Runs even if the step above failed later on, so a briefing already written is kept and
       # never paid for twice.
-      - name: Save new briefings and the Telegram link to the repository
+      - name: Save new briefings, reports and the Telegram link to the repository
         if: ${{ !cancelled() && steps.setup.outputs.ok == 'true' }}
         run: |
           git config user.name "news-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data/briefings
+          [ -d site/data/reports ] && git add site/data/reports
           [ -d state ] && git add state
           if ! git diff --cached --quiet; then
             git commit -m "Briefing $(TZ=Asia/Kolkata date +'%Y-%m-%d %H:%M') IST"

@@ -8,6 +8,9 @@ Writes:
   site/data/latest.json                 everything the page shows
   site/data/briefings/<date>-am|pm.json the AI briefings: today, yesterday and the day before only
   site/data/briefings/index.json        list of those briefings for the briefing menu
+  site/data/reports/<id>.json           weekly and monthly reports, and index.json listing them
+  state/digests/<date>-am|pm.json       short copies of each briefing for the reports (40 days, not on the page)
+  state/market_days.json, flows.json    prices and FII/DII figures kept day by day for the reports
   state/telegram.json                   Telegram link and what was already sent (only with TELEGRAM_BOT_TOKEN)
 """
 import argparse
@@ -31,6 +34,7 @@ import feeds  # noqa: E402
 import fx  # noqa: E402
 import lock  # noqa: E402
 import markets  # noqa: E402
+import reports  # noqa: E402
 import sources as S  # noqa: E402
 import telegram  # noqa: E402
 
@@ -38,6 +42,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "site" / "data"
 BRIEF_DIR = DATA / "briefings"
 TRIES_FILE = ROOT / "state" / "ai_tries.json"
+REPORT_DIR = DATA / "reports"
+DIGEST_DIR = ROOT / "state" / "digests"
+DAYS_FILE = ROOT / "state" / "market_days.json"
+FLOWS_FILE = ROOT / "state" / "flows.json"
+DIGEST_DAYS = 40      # a month's report needs the briefings after its last weekly report
+RECORD_DAYS = 70
 # A briefing slot (one morning or one evening) gets at most this many tries that use Gemini tokens
 # and still end without a saved briefing. Then it waits for the next slot, so a fault nobody is
 # around to fix cannot burn the free quota every 25 minutes. Tries where every model is only busy
@@ -71,7 +81,8 @@ def lock_old_files():
     salt and rounds (and the trimmed password), so the browser needs one key for everything."""
     if not lock.password():
         return
-    files = list(BRIEF_DIR.glob("*.json")) + list((ROOT / "state").glob("*.json"))
+    files = (list(BRIEF_DIR.glob("*.json")) + list(REPORT_DIR.glob("*.json")) + list((ROOT / "state").glob("*.json"))
+             + list(DIGEST_DIR.glob("*.json")))
     n = 0
     for f in files:
         try:
@@ -89,6 +100,15 @@ def lock_old_files():
                 print(f"  {f.name} is locked with a different password; left as it is")
     if n:
         print(f"  re-locked {n} older files with the current key")
+
+
+def save_tries(tries):
+    """The last six briefing slots and the last four reports, so one kind never pushes out the other."""
+    slots = sorted(k for k in tries if k[:1].isdigit())[-6:]
+    # a report is tried right after its period ends: week-YYYY-MM-DD ends that day, month-YYYY-MM on the last
+    reps = sorted((k for k in tries if not k[:1].isdigit()),
+                  key=lambda k: k.split("-", 1)[1] + ("-31" if k.startswith("month") else ""))[-4:]
+    save_json(TRIES_FILE, {k: tries[k] for k in slots + reps})
 
 
 def site_url():
@@ -351,6 +371,80 @@ def prune_briefings(index, today):
     return keep
 
 
+# ---------------------------------------------------------------- material kept for the reports
+def _digest(b):
+    return {"mode": b.get("mode"), "date": b.get("date"), "generated_at": b.get("generated_at"),
+            "brief": b.get("brief") or {},
+            "stories": {i: {k: s.get(k) for k in ("title", "link", "source", "published")}
+                        for i, s in (b.get("stories") or {}).items()},
+            "flows": (b.get("market_snapshot") or {}).get("flows") or []}
+
+
+def keep_digests(today):
+    """A short copy of every briefing (no explainers) for the weekly and monthly reports."""
+    made = 0
+    for f in sorted(BRIEF_DIR.glob("*-[ap]m.json")):
+        out = DIGEST_DIR / f.name
+        if not out.exists():
+            b = load_json(f, None)
+            if b and b.get("brief"):
+                save_json(out, _digest(b))
+                made += 1
+    first = (today - timedelta(days=DIGEST_DAYS)).isoformat()
+    for f in sorted(DIGEST_DIR.glob("*-[ap]m.json")):
+        if f.name[:10] < first:
+            f.unlink()
+            continue
+        d = load_json(f, None)
+        if d and "explainers" in d:          # a full briefing put here by hand: keep only what the reports use
+            save_json(f, _digest(d))
+            made += 1
+    if made:
+        print(f"  {made} briefing digests kept for the weekly and monthly reports")
+
+
+def load_digests():
+    return [d for d in (load_json(f, None) for f in sorted(DIGEST_DIR.glob("*-[ap]m.json"))) if d and d.get("brief")]
+
+
+def record_day(ist, m, digests=()):
+    """Closing prices and FII/DII figures, day by day, for the reports. The last run of a day wins."""
+    first = (ist.date() - timedelta(days=RECORD_DAYS)).isoformat()
+    old_days = load_json(DAYS_FILE, {})
+    days = {d: v for d, v in sorted(old_days.items()) if d >= first}
+    rec = {}
+    sx = (m.get("indices") or {}).get("SENSEX") or {}
+    if sx.get("price"):
+        rec["Sensex"] = sx["price"]
+    for q in m.get("commodities") or []:
+        if q.get("name") in ("Gold", "Brent crude", "USD/INR") and q.get("price"):
+            rec[q["name"]] = q["price"]
+    # Written at most twice a day, so the record does not make a commit on every run: once after the
+    # 3:30 pm close (Sensex), and once more after 11 pm (gold, crude and the rupee trade on into the night).
+    key, hm, cur = ist.strftime("%Y-%m-%d"), ist.strftime("%H:%M"), days.get(ist.strftime("%Y-%m-%d"))
+    if rec and hm >= "16:00" and (not cur or (cur.get("at", "") < "23:00" <= hm)):
+        days[key] = {**(cur or {}), **rec, "at": hm}
+    if days != old_days:
+        save_json(DAYS_FILE, days)
+
+    old_flows = load_json(FLOWS_FILE, {})
+    flows = {d: dict(v) for d, v in old_flows.items()}
+    # briefings saved before this record existed fill gaps only; today's figures from NSE win
+    rows = [(f, False) for d in digests for f in d.get("flows") or []] + [(f, True) for f in m.get("flows") or []]
+    for f, live in rows:
+        try:
+            day = datetime.strptime(str(f.get("date")), "%d-%b-%Y").date().isoformat()
+        except ValueError:
+            continue
+        who = "DII" if str(f.get("who", "")).upper().startswith("DII") else "FII"
+        if f.get("net") is not None and (live or who not in flows.get(day, {})):
+            flows.setdefault(day, {})[who] = f["net"]
+    flows = {d: v for d, v in sorted(flows.items()) if d >= first}
+    if flows != old_flows:
+        save_json(FLOWS_FILE, flows)
+    return days, flows
+
+
 def earlier_explainers(index, n=3):
     """Explainers from the last few briefings, newest last so it wins."""
     out = {}
@@ -466,6 +560,7 @@ def make_briefing(mode, ist, m, by_section, prev, earlier=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--briefing", default="auto", choices=["auto", "morning", "evening", "none"])
+    ap.add_argument("--report", default="auto", choices=["auto", "week", "month", "none"])
     args = ap.parse_args()
 
     now = datetime.now(timezone.utc)
@@ -532,8 +627,7 @@ def main():
             print(f"AI briefing failed, keeping the last one: {kind}{err}"[:1500])
             rec = tries.setdefault(slot, {"spent": 0, "free": 0})
             rec["spent" if ai.USAGE["calls"] else "free"] += 1
-            tries = dict(sorted(tries.items())[-6:])
-            save_json(TRIES_FILE, tries)
+            save_tries(tries)
             print(f"  tries for {slot} that used tokens: {rec['spent']} of {MAX_SPENT_TRIES}")
         u = ai.USAGE
         print(f"Gemini use this run: {u['calls']} answers, {u['in']} in / {u['out']} out / "
@@ -541,7 +635,9 @@ def main():
     elif mode:
         print("Briefing due but GEMINI_API_KEY is not set; skipping AI.")
 
+    keep_digests(ist.date())
     index = prune_briefings(index, ist.date())
+    rep_index = make_report(args.report, now, ist, m, tried_briefing=bool(mode and os.environ.get("GEMINI_API_KEY")))
 
     # explainers from today's briefings (and the latest one) attach to stories
     explainers = {}
@@ -572,6 +668,7 @@ def main():
         "hot": hot_news(by_section, now),
         "latest_briefing": index[0]["file"] if index else None,
         "briefings": index,
+        "reports": rep_index,
         "politics_hidden": dropped,
         "fx": rates,
         "calendar": cal,
@@ -581,6 +678,66 @@ def main():
     }
     save_json(DATA / "latest.json", latest)
     print(f"Wrote {DATA / 'latest.json'} ({(DATA / 'latest.json').stat().st_size // 1024} KB)")
+
+
+# ---------------------------------------------------------------- weekly and monthly reports
+def make_report(arg, now, ist, m, tried_briefing):
+    """Write the weekly or monthly report when one is due, and keep the list of reports short."""
+    digests = load_digests()
+    days, flows = record_day(ist, m, digests)
+    index = load_json(REPORT_DIR / "index.json", [])
+    rep = None if arg == "none" else reports.due(ist, {r["id"] for r in index}, None if arg == "auto" else arg)
+    if rep and tried_briefing and arg == "auto":
+        print(f"Report {rep['id']} is due; it waits for the next run, as this one wrote a briefing")
+        rep = None
+    tries = load_json(TRIES_FILE, {})
+    if rep and arg == "auto" and tries.get(rep["id"], {}).get("spent", 0) >= MAX_SPENT_TRIES:
+        print(f"Report {rep['id']} skipped: {MAX_SPENT_TRIES} tries already used Gemini tokens without a usable report.")
+        rep = None
+    if rep and not os.environ.get("GEMINI_API_KEY"):
+        print(f"Report {rep['id']} is due but GEMINI_API_KEY is not set; skipping AI.")
+        rep = None
+    saved = False
+    if rep:
+        before = dict(ai.USAGE)
+        try:
+            usd = {}
+            try:
+                usd = dict(fx.ecb_history(ist.date()).get("USD") or [])
+            except Exception as e:  # noqa: BLE001
+                print("  ECB history failed:", e.__class__.__name__)
+            weeklies = [w for w in (load_json(REPORT_DIR / r["file"], None) for r in index if r["kind"] == "week") if w]
+            r = reports.make(rep, now, m, digests, weeklies, days, flows, usd)
+            fname = f"{rep['id']}.json"
+            save_json(REPORT_DIR / fname, r)
+            index = [x for x in index if x["id"] != rep["id"]]
+            index.append({"id": rep["id"], "file": fname, "kind": rep["kind"], "label": rep["label"], "span": rep["span"],
+                          "from": rep["from"], "to": rep["to"], "headline": r["report"]["headline"],
+                          "generated_at": r["generated_at"]})
+            saved = True
+            print(f"  saved {fname}")
+        except reports.NoMaterial as err:
+            print(f"Report {rep['id']} not written: {err}")
+        except Exception as err:  # noqa: BLE001  any fault: keep the reports there are, finish the run
+            kind = "" if isinstance(err, ai.AIError) else f"{err.__class__.__name__}: "
+            print(f"Report failed: {kind}{err}"[:1500])
+            # Only tries that used tokens are counted (and saved, so a busy day does not commit every run).
+            if ai.USAGE["calls"] > before["calls"]:
+                rec = tries.setdefault(rep["id"], {"spent": 0, "free": 0})
+                rec["spent"] += 1
+                save_tries(tries)
+                print(f"  tries for {rep['id']} that used tokens: {rec['spent']} of {MAX_SPENT_TRIES}")
+        u = ai.USAGE
+        print(f"Gemini use this run: {u['calls']} answers, {u['in']} in / {u['out']} out / {u['thinking']} thinking tokens")
+    kept = reports.keep_list(index, ist.date())
+    for r in index:
+        if r not in kept:
+            (REPORT_DIR / r["file"]).unlink(missing_ok=True)
+            print(f"  old report removed: {r['file']}")
+    kept.sort(key=lambda r: (r["to"], r["kind"] == "month"), reverse=True)
+    if kept != index or saved:
+        save_json(REPORT_DIR / "index.json", kept)
+    return kept
 
 
 # ---------------------------------------------------------------- Telegram
