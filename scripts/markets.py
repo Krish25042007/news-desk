@@ -201,10 +201,14 @@ YAHOO = {
 }
 
 
+# Yahoo answers 429 to a full browser User-Agent sent without its cookies, but serves a plain one.
+YAHOO_UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+
 def yahoo(name):
     sym = YAHOO[name]
     r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}",
-                     params={"range": "5d", "interval": "1d"}, headers=UA, timeout=20)
+                     params={"range": "5d", "interval": "1d"}, headers=YAHOO_UA, timeout=20)
     m = r.json()["chart"]["result"][0]["meta"]
     return _quote(name, m.get("regularMarketPrice"), prev=m.get("chartPreviousClose"), source="Yahoo")
 

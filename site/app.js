@@ -591,8 +591,8 @@ function wireToc(root = $("v-news"), list = $("tocList"), key = "news") {
 
 /* ---------------- 3. reports: one for every week and one for every month ----------------
    A weekly report covers Saturday to Friday and is written on Saturday after 10 am India time; a monthly
-   report covers the calendar month and is written on the 1st. Every figure comes from NSE, the ECB or the
-   page's own record of closes; the AI writes the words and cites the stories (scripts/reports.py). */
+   report covers the calendar month and is written on the 1st. Every figure comes from NSE, the ECB, the
+   page's own record of closes or Yahoo Finance futures closes; the AI writes the words and cites the stories (scripts/reports.py). */
 let R = null;              // the report shown
 let repId = null;          // its id, e.g. week-2026-12-11 or month-2026-12
 let repMonth = null;       // the month whose reports are in the tabs (YYYY-MM)

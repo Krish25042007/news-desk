@@ -9,12 +9,13 @@ Figures come from data sources only:
   Moneycontrol                Sensex (one week change) when the day by day record does not cover the period
   ECB reference rates         USD/INR
   The page's own record       gold, Brent crude, Sensex, kept day by day in state/market_days.json
+  Yahoo Finance               gold and Brent futures closes, when the page's record does not reach back far enough
 Gemini writes the words only, from the briefings of the period (kept as short digests in state/digests)
 and, for a month, from that month's weekly reports.
 """
 import json
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -35,6 +36,9 @@ SECTOR_HIST = {
     "Consumer Durables": "NIFTY CONSUMER DURABLES", "Healthcare": "NIFTY HEALTHCARE INDEX",
     "Chemicals": "NIFTY CHEMICALS", "Cement": "NIFTY CEMENT", "Financial Services": "NIFTY FINANCIAL SERVICES",
 }
+# Yahoo Finance daily futures closes, used when the page's own record (begun 13 Dec 2026) has no close from
+# before the period. Both ends of the move then come from Yahoo, so it compares like with like.
+YAHOO_HIST = {"Gold": "GC=F", "Brent crude": "BZ=F"}
 FIRST_WEEK_END = date(2026, 12, 11)   # the page started on 6 Dec 2026: no report before this week
 FIRST_MONTH = "2026-12"
 DUE_HOUR = 10                          # India time, after the morning briefing
@@ -193,6 +197,22 @@ def kept_move(days, name, start, end):
     return {"from": a, "to": b, "change": round(b - a, 4), "pct": _pct(b, a)}
 
 
+def yahoo_move(name, start, end):
+    """The move from the last futures close before the period to the last close inside it, from Yahoo."""
+    def ts(d):
+        return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
+    a, b = date.fromisoformat(start) - timedelta(days=12), date.fromisoformat(end) + timedelta(days=2)
+    r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(YAHOO_HIST[name])}",
+                     params={"period1": ts(a), "period2": ts(b), "interval": "1d"}, headers=markets.YAHOO_UA,
+                     timeout=20)
+    res = r.json()["chart"]["result"][0]
+    off = res["meta"].get("gmtoffset") or 0
+    closes = res["indicators"]["quote"][0]["close"]
+    series = {datetime.fromtimestamp(t + off, timezone.utc).date().isoformat(): round(c, 2)
+              for t, c in zip(res.get("timestamp") or [], closes) if c}
+    return kept_move({d: {name: v} for d, v in series.items()}, name, start, end)
+
+
 def flows_total(flows, start, end):
     out = []
     for who, label in (("FII", "Foreign investors"), ("DII", "Domestic funds")):
@@ -223,9 +243,15 @@ def figures(rep, m, days, flows, usd_series):
     if usd:
         prices.append(usd)
     for name, unit in (("Gold", "$/oz"), ("Brent crude", "$/bbl")):
-        mv = kept_move(days, name, start, end)
+        mv, src = kept_move(days, name, start, end), "Business Insider, kept by the page"
+        if not mv:
+            try:
+                mv, src = yahoo_move(name, start, end), "Yahoo Finance, futures close"
+                print(f"  {name}: {'from Yahoo Finance' if mv else 'Yahoo Finance had no closes for the period'}")
+            except Exception as e:  # noqa: BLE001
+                print(f"  FAIL Yahoo history {name}: {e.__class__.__name__} {str(e)[:120]}")
         if mv:
-            prices.append({"name": name, "unit": unit, "source": "Business Insider, kept by the page", **mv})
+            prices.append({"name": name, "unit": unit, "source": src, **mv})
     return {"indices": indices, "sectors": sectors, "nifty_path": path, "flows": flows_total(flows, start, end),
             "prices": prices}
 

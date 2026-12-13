@@ -59,7 +59,7 @@ code on GitHub, see only scrambled data. Search engines are told not to list it.
 |---|---|
 | Nifty, Bank Nifty, sectors, India VIX, FII/DII, market status | NSE (nseindia.com) |
 | Sensex, GIFT Nifty, US / Europe / Asia indices | Moneycontrol price feed |
-| Gold, silver, crude, natural gas, copper, USD/INR | Business Insider markets |
+| Gold, silver, crude, natural gas, copper, USD/INR | Business Insider markets (weekly and monthly reports use Yahoo Finance futures closes for gold and Brent when the page has no close from before the period) |
 | Bitcoin | CoinGecko |
 | News | Economic Times, Mint, BusinessLine, RBI, SEBI, Inc42, YourStory, BBC, Al Jazeera, DW, France 24, WSJ, FT, MarketWatch, Moscow Times, SCMP, Japan Times, Investing.com, OilPrice.com and more (full list in `scripts/sources.py`) |
 | Briefing | Google Gemini 4 Hydrogen (free tier, 20 a day), then Gemini 3.8 Flash, then Gemini 3.5 Flash Lite |
