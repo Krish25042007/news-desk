@@ -1,7 +1,7 @@
 {
 "use strict";
-/* News Desk. One scrolling page in the reader's order: Today, News (yesterday), Reports, Calendar, Rupee,
-   Prices. Alerts opens on its own. Today holds only what was published since midnight India time; News holds
+/* News Desk. One scrolling page in the reader's order: Today, News (yesterday), Calendar, Rupee, Prices,
+   Reports. Alerts opens on its own. Today holds only what was published since midnight India time; News holds
    yesterday, then the full briefing; Reports holds one report for every week and one for every month.
    Nothing is shown twice.
    House rules: .claude/skills/news-desk-design/SKILL.md */
@@ -67,7 +67,7 @@ let B = null;            // the briefing shown in full under News
 let briefFile = null;    // its file name
 const BR = {};           // briefing file -> briefing (or null when it could not be opened)
 const lookup = {};
-const SECTIONS = ["today", "news", "reports", "calendar", "rupee", "prices"];
+const SECTIONS = ["today", "news", "calendar", "rupee", "prices", "reports"];
 const S = { sec: "today", cal: "all", sme: false, open: new Set(), day: null };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const M = () => (D && D.markets) || {};
@@ -589,7 +589,7 @@ function wireToc(root = $("v-news"), list = $("tocList"), key = "news") {
   secs.forEach((s) => tocObs[key].observe(s));
 }
 
-/* ---------------- 3. reports: one for every week and one for every month ----------------
+/* ---------------- 6. reports (last on the page, after Prices, as the reader asked on 2026-12-13): one for every week and one for every month ----------------
    A weekly report covers Saturday to Friday and is written on Saturday after 10 am India time; a monthly
    report covers the calendar month and is written on the 1st. Every figure comes from NSE, the ECB, the
    page's own record of closes or Yahoo Finance futures closes; the AI writes the words and cites the stories (scripts/reports.py). */
@@ -939,7 +939,7 @@ function repNudge() {
     ${r.headline ? `<h3 class="heading-6" id="rnT">${esc(r.headline)}</h3>` : `<h3 class="heading-6" id="rnT">${esc(r.label)}</h3>`}<p><button type="button" class="linkish body-5" data-gorep="${esc(r.id)}">Read the report</button></p></section>`;
 }
 
-/* ---------------- 4. calendar: from tomorrow (today's events sit in Today) ---------------- */
+/* ---------------- 3. calendar: from tomorrow (today's events sit in Today) ---------------- */
 const CAL_TABS = [["all", "Everything"], ["big", "Big events"], ["india", "India"], ["world", "World"], ["ipo", "IPOs"], ["results", "Results"]];
 const monday = (iso) => addDays(iso, -((weekday(iso) + 6) % 7));
 function renderCalendar() {
@@ -974,7 +974,7 @@ function renderCalendar() {
     ${body || `<div class="empty"><h3 class="heading-6">Nothing here</h3><p class="body-6 mute">${all.length ? "No events match this filter. Try Everything." : "The calendar fills from NSE, the Fed, the RBI and Forex Factory at each update."}</p></div>`}`;
 }
 
-/* ---------------- 5. rupee ---------------- */
+/* ---------------- 4. rupee ---------------- */
 const rupeeCls = (v) => dir(-(v || 0));
 const fxLegend = () => `<p class="legend caption-4"><span class="down"><i class="ar u" aria-hidden="true"></i>Red: the currency got dearer, the rupee weakened</span><span class="up"><i class="ar d" aria-hidden="true"></i>Green: the currency got cheaper, the rupee strengthened</span></p>`;
 function renderRupee() {
@@ -1009,7 +1009,7 @@ function renderRupee() {
     <p class="caption-5 mute fx-note">Business Insider for live rates, the European Central Bank's daily reference rates (via Frankfurter) for history. The UAE dirham is pegged at 3.6725 to the dollar, so its rate follows the dollar.</p>`;
 }
 
-/* ---------------- 6. prices (sector moves and fund flows are in the briefing, not repeated here) ---------------- */
+/* ---------------- 5. prices (sector moves and fund flows are in the briefing, not repeated here) ---------------- */
 const td = (v, cls = "") => `<td class="${cls} ${dir(v)}">${pctH(v)}</td>`;
 const rcell = (lo, hi, v, cls = "", name = "") => `<td class="rcell ${cls}">${rng("", lo, hi, v, "", 2, name) || "–"}</td>`;
 const verb = (q) => !q || !ok(q.pct) ? "" : !q.pct ? `${q.name} flat` : `${q.name} ${q.pct > 0 ? "up" : "down"} ${nf(Math.abs(q.pct))}%`;
