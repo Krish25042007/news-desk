@@ -1,8 +1,9 @@
 {
 "use strict";
-/* News Desk. One scrolling page in the reader's order: Today, News (yesterday), Calendar, Rupee, Prices.
-   Alerts opens on its own. Today holds only what was published since midnight India time; News holds
-   yesterday, then the full briefing. Nothing is shown twice.
+/* News Desk. One scrolling page in the reader's order: Today, News (yesterday), Reports, Calendar, Rupee,
+   Prices. Alerts opens on its own. Today holds only what was published since midnight India time; News holds
+   yesterday, then the full briefing; Reports holds one report for every week and one for every month.
+   Nothing is shown twice.
    House rules: .claude/skills/news-desk-design/SKILL.md */
 
 /* ---------------- helpers ---------------- */
@@ -66,7 +67,7 @@ let B = null;            // the briefing shown in full under News
 let briefFile = null;    // its file name
 const BR = {};           // briefing file -> briefing (or null when it could not be opened)
 const lookup = {};
-const SECTIONS = ["today", "news", "calendar", "rupee", "prices"];
+const SECTIONS = ["today", "news", "reports", "calendar", "rupee", "prices"];
 const S = { sec: "today", cal: "all", sme: false, open: new Set(), day: null };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const M = () => (D && D.markets) || {};
@@ -76,7 +77,8 @@ const com = (n) => (M().commodities || []).find((x) => x.name === n);
 const fxr = (c) => ((D && D.fx) || []).find((r) => r.code === c);
 const usd = () => fxr("USD") || (com("USD/INR") && { ...com("USD/INR"), code: "USD", name: "US dollar", unit: 1 });
 const cal = () => (D && D.calendar) || [];
-const story = (id) => lookup[id] || (B && B.stories && B.stories[id] && { id, ...B.stories[id] });
+const story = (id) => lookup[id] || (B && B.stories && B.stories[id] && { id, ...B.stories[id] })
+  || (R && R.stories && R.stories[id] && { id, ...R.stories[id] });
 const isSme = (e) => e.kind === "ipo" && /\bSME\b/.test(e.title);
 const lastSession = (m = M()) => { const t = parseTrade((m.status || {}).trade_date); return t ? t.iso : null; };
 // An older briefing from the picker is shown with the figures saved alongside it, never today's.
@@ -98,7 +100,8 @@ const store = {
 const GOAL = 5;
 const H = (() => {
   const h = store.get("habit", {}), obj = (o) => o && typeof o === "object" && !Array.isArray(o);
-  return { days: Array.isArray(h.days) ? h.days.filter((d) => typeof d === "string") : [], read: obj(h.read) ? h.read : {}, quiz: obj(h.quiz) ? h.quiz : {}, best: Number(h.best) || 0 };
+  return { days: Array.isArray(h.days) ? h.days.filter((d) => typeof d === "string") : [], read: obj(h.read) ? h.read : {}, quiz: obj(h.quiz) ? h.quiz : {}, best: Number(h.best) || 0,
+    reps: Array.isArray(h.reps) ? h.reps.filter((d) => typeof d === "string").slice(-40) : [] };
 })();
 const saveH = () => store.set("habit", H);
 const SEEN = (() => { const v = store.get("seen", null); return typeof v === "number" && v < Date.now() ? v : null; })();
@@ -313,6 +316,7 @@ function renderToday() {
       all.length ? `Only what was published today, from midnight India time. ${all.length} ${all.length === 1 ? "story" : "stories"} so far, the newest at ${clock(newest)}.` : "Only what is published today, from midnight India time. The first stories arrive with the next update.")
     + numbersRow()
     + `<div class="briefs">${briefCard("morning", am)}${briefCard("evening", pm)}</div>`
+    + repNudge()
     + (evs.length ? `<section class="caltoday" aria-labelledby="ctTitle"><h3 class="title-1" id="ctTitle">On the calendar today</h3>${evList(evs, false, true)}</section>` : "")
     + `<section class="topics" aria-labelledby="topicsTitle"><div class="topics-h"><h3 class="heading-5" id="topicsTitle">Today’s news by topic</h3>
       ${fresh ? `<p class="body-6"><span class="nu">${fresh} new ${fresh === 1 ? "story" : "stories"}</span> since your last visit, ${esc(since)}.</p>` : `<p class="body-6 mute">Select a headline to read its explainer.</p>`}</div>
@@ -320,12 +324,12 @@ function renderToday() {
 }
 
 /* ---------------- 2. news: yesterday, then the full briefing ---------------- */
-const slug = (t) => "p-" + t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (t, pre = "p") => `${pre}-` + t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 // Long sections (Companies, World) can be hidden; the choice holds while the page is open.
 const folded = new Set();
 const foldBtn = (id, title) => `<button type="button" class="btn-line fold" data-fold="${id}">${folded.has(id) ? "Show" : "Hide"}<span class="vh"> ${esc(title.toLowerCase())}</span></button>`;
-const part = (title, sub, body, fold = false) => {
-  const id = slug(title);
+const part = (title, sub, body, fold = false, pre = "p") => {
+  const id = slug(title, pre);
   const head = `<h4 class="title-1" id="${id}-h" tabindex="-1">${esc(title)}</h4>${sub ? `<p class="caption-5 mute">${esc(sub)}</p>` : ""}`;
   return `<section class="part" id="${id}" data-toc="${esc(title)}"><div class="part-side${fold ? " has-fold" : ""}">${fold ? `<div>${head}</div>${foldBtn(id, title)}` : head}</div><div class="part-body" id="${id}-b"${fold && folded.has(id) ? " hidden" : ""}>${body}</div></section>`;
 };
@@ -350,17 +354,17 @@ function lastSessionPart(x, k) {
   const ls = lastSession(m);
   return part(k === "open" ? "This session" : "Last session", ls ? `${dayTxt(ls, { weekday: "long", day: "numeric", month: "short" })}, NSE` : "NSE", prose + `<div class="cols">${figs}${bars}</div>`);
 }
-function chainsPart(x) {
-  if (!x || !(x.chains || []).length) return "";
-  const full = x.chains.filter((c) => (c.cause || "").trim() && (c.effect || "").trim());
-  if (!full.length) return "";
-  return part("Cause and effect", "How events can reach Indian markets", full.map((c) => {
-    const india = (c.india_impact || "").trim();
-    return `<div class="chain"><div class="steps${india ? "" : " two"}">
+const fullChains = (list) => (list || []).filter((c) => (c.cause || "").trim() && (c.effect || "").trim());
+const chainBody = (list) => fullChains(list).map((c) => {
+  const india = (c.india_impact || "").trim();
+  return `<div class="chain"><div class="steps${india ? "" : " two"}">
     <div class="step"><b>Cause</b><p class="body-3">${esc(c.cause)}</p></div>
     <div class="step"><b>Effect</b><p class="body-3">${esc(c.effect)}</p></div>
     ${india ? `<div class="step india"><b>For India</b><p class="body-3">${esc(india)}</p></div>` : ""}</div>${chips(c.ids)}</div>`;
-  }).join(""));
+}).join("");
+function chainsPart(x) {
+  if (!x || !fullChains(x.chains).length) return "";
+  return part("Cause and effect", "How events can reach Indian markets", chainBody(x.chains));
 }
 function flowsPart(x) {
   const m = BM();
@@ -509,7 +513,7 @@ let growObs = null;
 function growIn(root) {
   if (calm.matches || !("IntersectionObserver" in window)) return;
   if (!growObs) growObs = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("in"); growObs.unobserve(en.target); } }), { rootMargin: "0px 0px -8% 0px" });
-  root.querySelectorAll(".bars, .flows, .rng").forEach((el) => { el.classList.add("grow"); growObs.observe(el); });
+  root.querySelectorAll(".bars, .flows, .rng, .rchart, .tl").forEach((el) => { el.classList.add("grow"); growObs.observe(el); });
 }
 
 // Plain meanings for market terms, attached to the first place each appears on the page.
@@ -568,25 +572,374 @@ addEventListener("resize", () => { cancelAnimationFrame(tipFrame); tipFrame = re
 if (document.fonts) document.fonts.ready.then(placeTips);
 
 // Contents for the full briefing: a sticky list on wide screens, a row of buttons on phones.
-let tocObs = null;
-function wireToc() {
-  if (tocObs) tocObs.disconnect();
-  const list = $("tocList");
-  if (!list) return;
-  const secs = [...document.querySelectorAll("#v-news .part")];
+const tocObs = {};
+function wireToc(root = $("v-news"), list = $("tocList"), key = "news") {
+  if (tocObs[key]) tocObs[key].disconnect();
+  if (!list || !root) return;
+  const secs = [...root.querySelectorAll(".part")];
   list.innerHTML = secs.map((s) => `<li><button type="button" data-jump="${esc(s.id)}">${esc(s.dataset.toc)}</button></li>`).join("");
   const seen = new Map();
-  tocObs = new IntersectionObserver((ents) => {
+  tocObs[key] = new IntersectionObserver((ents) => {
     ents.forEach((en) => seen.set(en.target.id, en.isIntersecting));
     const cur = secs.find((s) => seen.get(s.id));
     list.querySelectorAll("button").forEach((b) => {
       if (cur && b.dataset.jump === cur.id) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     });
   }, { rootMargin: "-96px 0px -55% 0px" });
-  secs.forEach((s) => tocObs.observe(s));
+  secs.forEach((s) => tocObs[key].observe(s));
 }
 
-/* ---------------- 3. calendar: from tomorrow (today's events sit in Today) ---------------- */
+/* ---------------- 3. reports: one for every week and one for every month ----------------
+   A weekly report covers Saturday to Friday and is written on Saturday after 10 am India time; a monthly
+   report covers the calendar month and is written on the 1st. Every figure comes from NSE, the ECB or the
+   page's own record of closes; the AI writes the words and cites the stories (scripts/reports.py). */
+let R = null;              // the report shown
+let repId = null;          // its id, e.g. week-2026-12-11 or month-2026-12
+let repMonth = null;       // the month whose reports are in the tabs (YYYY-MM)
+const RP = {};             // report file -> report, or null when it could not be opened
+const drawn = new Set();   // reports whose chart has already drawn itself in on this visit
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const reps = () => (D && Array.isArray(D.reports) ? D.reports : []).filter((r) => r && r.id && r.file && r.to);
+const newestRep = () => reps().slice().sort((a, b) => b.to.localeCompare(a.to) || (a.kind === "month") - (b.kind === "month"))[0] || null;
+const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+const dShort = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1].slice(0, 3)}`;
+const spanShort = (a, b) => (a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8, 10)} to ${dShort(b)}` : `${dShort(a)} to ${dShort(b)}`);
+const per = (r) => (r && r.kind === "month" ? "month" : "week");
+const opened = (id) => H.reps.includes(id);
+// The next reports to come, shown as tabs that cannot be chosen yet.
+function pendingReps(t = istNow()) {
+  const have = new Set(reps().map((r) => r.id)), out = [];
+  const when = (iso) => (iso === t.iso ? (t.min < 600 ? "Arrives today after 10 am" : "Arrives later today") : `Arrives ${dayTxt(iso)}`);
+  const week = (fri) => ({ kind: "week", id: `week-${fri}`, from: addDays(fri, -6), to: fri, label: `Week ${Math.floor((+fri.slice(8, 10) - 1) / 7) + 1} of ${MONTHS[+fri.slice(5, 7) - 1]}` });
+  const wd = weekday(t.iso), lastFri = addDays(t.iso, -((((wd - 5) % 7) + 7) % 7 || 7));
+  if (wd === 6 && !have.has(`week-${lastFri}`)) out.push({ ...week(lastFri), due: when(t.iso) });
+  else out.push({ ...week(addDays(lastFri, 7)), due: when(addDays(lastFri, 8)) });
+  const ym = t.iso.slice(0, 7), first = `${ym}-01`;
+  let y = +ym.slice(0, 4), m = +ym.slice(5, 7) + 1;
+  if (m > 12) { m = 1; y++; }
+  const next = `${y}-${String(m).padStart(2, "0")}-01`, prevYm = addDays(first, -1).slice(0, 7);
+  if (t.iso === first && !have.has(`month-${prevYm}`)) out.push({ kind: "month", id: `month-${prevYm}`, from: `${prevYm}-01`, to: addDays(first, -1), label: monthName(prevYm), due: when(t.iso) });
+  if (!have.has(`month-${ym}`)) out.push({ kind: "month", id: `month-${ym}`, from: first, to: addDays(next, -1), label: monthName(ym), due: when(next) });
+  return out;
+}
+async function getRep(file) {
+  if (!file) return null;
+  if (RP[file] === undefined) { try { RP[file] = await unseal(await fetchRaw(`data/reports/${file}`)); } catch (e) { RP[file] = null; } }
+  return RP[file];
+}
+// The report to show: the one picked, else the newest. stick moves a reader who was on the newest to a newer one.
+async function loadReport(stick = false) {
+  const list = reps(), nw = newestRep();
+  if (!repId || stick || !list.some((r) => r.id === repId)) repId = nw ? nw.id : null;
+  const e = list.find((r) => r.id === repId);
+  if (e) repMonth = e.to.slice(0, 7);
+  R = e ? await getRep(e.file) : null;
+}
+
+function repPicker() {
+  const ready = reps(), pend = pendingReps();
+  const months = [...new Set(ready.map((r) => r.to.slice(0, 7)))].sort().reverse();
+  if (!months.includes(repMonth)) repMonth = months[0];
+  const list = [...ready.map((r) => ({ ...r, ready: true })), ...pend.filter((p) => p.to.slice(0, 7) === repMonth)]
+    .filter((r) => r.to.slice(0, 7) === repMonth)
+    .sort((a, b) => (a.kind === "month") - (b.kind === "month") || a.to.localeCompare(b.to));
+  const tabs = list.map((r) => {
+    const name = r.kind === "month" ? MONTHS[+r.to.slice(5, 7) - 1] : r.label.replace(/ of .*$/, "");
+    const sub = !r.ready ? r.due : r.kind === "month" ? "Whole month" : spanShort(r.from, r.to);
+    const sel = !!r.ready && r.id === repId;
+    return `<button type="button" role="tab" class="rtab" id="rt-${esc(r.id)}" aria-selected="${sel}" tabindex="${sel ? 0 : -1}"${r.ready ? ` data-rep="${esc(r.id)}" aria-controls="repPanel"` : ' aria-disabled="true"'}>
+      <span class="title-3">${esc(name)}</span><span class="caption-5">${esc(sub)}${r.ready && !opened(r.id) ? '<span class="nu">, new</span>' : ""}</span></button>`;
+  }).join("");
+  const mlist = months.length > 1
+    ? `<div class="rmonths" role="group" aria-label="Month">${months.map((m) => `<button type="button" data-rmonth="${esc(m)}" aria-pressed="${m === repMonth}">${esc(monthName(m))}</button>`).join("")}</div>`
+    : `<p class="title-4 mute">${esc(monthName(repMonth))}</p>`;
+  return `<div class="rpick">${mlist}<div class="rtabs" role="tablist" aria-label="Reports of ${esc(monthName(repMonth))}">${tabs}<span class="rind" aria-hidden="true"></span></div></div>`;
+}
+// The magenta line under the chosen tab slides to the next one.
+function placeInd(slide) {
+  const bar = document.querySelector(".rind"), tab = document.querySelector('.rtab[aria-selected="true"]');
+  if (!bar) return;
+  if (!tab) { bar.style.opacity = "0"; return; }
+  bar.classList.toggle("slide", !!slide && !calm.matches);
+  bar.style.opacity = "1";
+  bar.style.transform = `translateX(${tab.offsetLeft}px) scaleX(${tab.offsetWidth / 100})`;
+}
+const repLoading = () => `<div class="rskel" aria-busy="true"><p class="vh">Opening the report.</p><div class="skel s1"></div><div class="skel s2"></div><div class="skel s2 short"></div><div class="skel s3"></div></div>`;
+const repError = (id) => `<div class="empty"><h3 class="heading-6">This report did not open</h3><p class="body-6 mute">The connection may have dropped while it loaded. Try again, or pick another report.</p>
+  <p class="rretry"><button type="button" class="btn-line" data-rretry="${esc(id)}">Try again</button></p></div>`;
+function repEmpty() {
+  const p = pendingReps().find((x) => x.kind === "week");
+  const when = p ? p.due.replace(/^Arrives /, "") : "on Saturday";
+  return `<div class="empty"><h3 class="heading-6">No reports yet</h3><p class="body-6 mute">The first weekly report arrives ${esc(when)}${/after|later/.test(when) ? "" : " after 10 am"}. It covers Saturday to Friday: how the market moved each day, the sectors, the money flows and the stories behind them. A monthly report follows on the 1st of every month.</p></div>`;
+}
+function repPanelHTML() {
+  const e = reps().find((r) => r.id === repId);
+  if (!e) return "";
+  if (RP[e.file] === undefined) return repLoading();
+  if (!RP[e.file]) return repError(e.id);
+  return repBody(RP[e.file]);
+}
+function renderReports() {
+  const v = $("v-reports"), list = reps();
+  const head = secHead("reports", "Reports", R ? `${R.label}, ${R.span}` : "Every week and every month",
+    "One report for every week, Saturday to Friday, and one for every month. Read what happened on the days you missed.");
+  if (!list.length) { v.innerHTML = head + repEmpty(); return; }
+  v.innerHTML = head + repPicker() + `<div class="rpanel" id="repPanel" role="tabpanel" aria-labelledby="rt-${esc(repId)}">${repPanelHTML()}</div>`;
+  placeInd(false);
+  afterPanel(false);
+}
+async function selectRep(id, focusTab, focusPanel) {
+  const e = reps().find((r) => r.id === id);
+  if (!e) return;
+  repId = id;
+  if (e.to.slice(0, 7) !== repMonth || !document.querySelector(`.rtab[data-rep="${CSS.escape(id)}"]`)) {
+    await loadReport();
+    renderReports();
+    const t = $(`rt-${id}`);
+    if (t && focusTab) t.focus();
+    return;
+  }
+  document.querySelectorAll(".rtab[data-rep]").forEach((b) => { const on = b.dataset.rep === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+  placeInd(true);
+  if (focusTab) $(`rt-${id}`).focus();
+  const panel = $("repPanel");
+  panel.setAttribute("aria-labelledby", `rt-${id}`);
+  if (RP[e.file] === undefined) panel.innerHTML = repLoading();
+  R = await getRep(e.file);
+  if (repId !== id) return;   // another tab was chosen while this one loaded
+  const date = document.querySelector("#v-reports .sec-t p");
+  if (date && R) date.textContent = `${R.label}, ${R.span}`;
+  panel.innerHTML = repPanelHTML();
+  afterPanel(true);
+  if (focusPanel) { const f = $("repHead") || panel.querySelector("[data-rretry]"); if (f) f.focus({ preventScroll: true }); }
+  $("edStatus").textContent = R ? `Showing the ${R.kind === "month" ? "monthly" : "weekly"} report for ${R.label}.` : "";
+}
+let repSeen = null;
+function afterPanel(swap) {
+  const panel = $("repPanel");
+  if (!panel) return;
+  if (swap && !calm.matches) { panel.classList.remove("swap"); void panel.offsetWidth; panel.classList.add("swap"); }
+  wireToc(panel, $("repToc"), "rep");
+  if (!drawn.has(repId)) { growIn(panel); countIn(panel); }
+  drawChart();
+  wireChart();
+  glossary($("v-reports"));
+  placeTips();
+  // a report counts as opened once its headline has been on screen; its ", new" mark then goes
+  if (repSeen) repSeen.disconnect();
+  const head = $("repHead");
+  if (head && "IntersectionObserver" in window) {
+    const id = repId;
+    repSeen = new IntersectionObserver((ents) => {
+      if (!ents.some((en) => en.isIntersecting)) return;
+      repSeen.disconnect();
+      drawn.add(id);
+      if (!opened(id)) { H.reps.push(id); H.reps = H.reps.slice(-40); saveH(); }
+      const tab = $(`rt-${id}`), nu = tab && tab.querySelector(".nu");
+      if (nu) nu.remove();
+    });
+    repSeen.observe(head);
+  }
+}
+
+function repByline(r) {
+  const n = Object.keys(r.stories || {}).length, mins = Math.max(1, Math.ceil(briefWords(r.report) / 220));
+  const what = r.kind === "month" ? `Monthly report for ${monthName(r.from.slice(0, 7))}` : `Weekly report, Saturday ${dShort(r.from)} to Friday ${dShort(r.to)}`;
+  return `${what}. Written ${istFmt(r.generated_at, LONG)} by ${MODEL_NAMES[r.model] || r.model}${n ? ` from ${n} linked stories` : ""}. About ${mins} ${mins === 1 ? "minute" : "minutes"} to read.`;
+}
+function repBody(r) {
+  const x = r.report || {}, p = per(r);
+  CH = chartData(r);
+  let parts = glancePart(r) + daysPart(r) + moneyPart(r);
+  if ((x.story || []).length) parts += part(`How the ${p} unfolded`, "", `<div class="prose">${x.story.map((t) => `<p class="body-3">${esc(t)}</p>`).join("")}</div>`, false, "r");
+  if (fullChains(x.chains).length) parts += part("Cause and effect", `How the ${p}’s events reached Indian markets`, chainBody(x.chains), false, "r");
+  if ((x.themes || []).length) parts += part(`Themes of the ${p}`, `Ideas that ran through more than one day`, `<div class="themes">${x.themes.map((t) => `<div class="theme"><h5 class="title-2">${esc(t.title || "")}</h5><p class="body-3">${esc(t.text)}</p>${chips(t.ids)}</div>`).join("")}</div>`, false, "r");
+  if ((x.policy || []).length) parts += part("Government, RBI and SEBI", "", pts(x.policy), false, "r");
+  if ((x.corporate || []).length) parts += part("Companies", "", pts(x.corporate), false, "r");
+  if ((x.world || []).length || (x.commodities || []).length) {
+    parts += part("World and commodities", "", `<div class="cols">${(x.world || []).length ? block("World", pts(x.world)) : ""}${(x.commodities || []).length ? block("Gold, oil and metals", pts(x.commodities)) : ""}</div>`, false, "r");
+  }
+  if ((x.next || []).length) parts += part(p === "week" ? "Next week" : "Next month", "Scheduled events and levels named in the briefings. No price predictions.", pts(x.next), false, "r");
+  return `<header class="rhead" id="repHead" tabindex="-1"><h3 class="heading-4">${esc(x.headline || r.label)}</h3>${x.summary ? `<p class="body-3 dek">${esc(x.summary)}</p>` : ""}<p class="caption-5 mute">${esc(repByline(r))}</p></header>
+    <div class="brief-grid"><nav class="toc" aria-label="Sections of the report"><ul id="repToc"></ul></nav><div class="brief-parts">${parts}</div></div>`;
+}
+function glancePart(r) {
+  const f = r.figures || {}, ix = (f.indices || []).filter((q) => q && q.name), p = per(r);
+  const n = ix.find((q) => q.name === "Nifty 50"), path = (f.nifty_path || []).filter((q) => ok(q.close));
+  const sub = path.length ? `NSE closes, ${dayTxt(path[0].date)} to ${dayTxt(path[path.length - 1].date)}` : "NSE closes";
+  const big = n && ok(n.pct) ? `<div class="rbig"><p class="title-3">Nifty 50</p>
+      <p class="rbig-v heading-2 ${dir(n.pct)}">${n.pct ? `<i class="ar ${n.pct > 0 ? "u" : "d"}" aria-hidden="true"></i>` : ""}<span class="vh">${pctTxt(n.pct)}</span><span aria-hidden="true" data-count="${n.pct}">${pctTxt(n.pct)}</span></p>
+      ${ok(n.from) && ok(n.to) ? `<p class="num body-6">${nf(n.from)} to ${nf(n.to)}</p>` : ""}
+      <p class="caption-5 mute">${ok(n.low) && ok(n.high) ? `Range over the ${p}: ${nf(n.low)} to ${nf(n.high)}.` : ""}${n.sessions ? ` ${n.sessions} ${n.sessions === 1 ? "session" : "sessions"}.` : ""}</p></div>` : "";
+  const chart = CH ? `<figure class="rchart" id="rChart"><figcaption class="caption-5 mute"><i class="rc-key" aria-hidden="true"></i>Dashed line: last ${p}’s close, ${nf(CH.base)}</figcaption>
+      <div class="rc-plot" id="rcPlot" tabindex="0" role="group" aria-label="Chart of the Nifty 50 close each ${p === "week" ? "day" : "session"}. Use the left and right arrow keys to read each day." aria-describedby="rcRead"><svg aria-hidden="true" focusable="false"></svg><div class="rc-tip" id="rcTip" aria-hidden="true" hidden></div></div>
+      <p class="caption-5 mute" id="rcRead" aria-live="polite">Point at the chart, or tap it, to read each day.</p></figure>` : "";
+  const rest = ix.filter((q) => q.name !== "Nifty 50");
+  const unit = p === "week" ? "Week" : "Month";
+  const table = rest.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Other indices over the ${p}"><table class="tbl rix"><thead><tr><th scope="col">Index</th><th scope="col">Close</th><th scope="col">${unit}</th><th scope="col" class="lo">Low to high over the ${p}</th></tr></thead>
+      <tbody>${rest.map((q) => `<tr><th scope="row">${esc(q.name)}</th><td>${ok(q.to) ? nf(q.to) : "–"}</td><td class="${dir(q.pct)}">${pctH(q.pct)}</td><td class="lo rcell">${rng("", q.low, q.high, q.to, "", 2, `${q.name} over the ${p}`) || "–"}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const other = [...new Set(ix.filter((q) => q.source && q.source !== "NSE").map((q) => `${q.name}: ${q.source}`))];
+  const note = `<p class="caption-5 mute">Closes from NSE${other.length ? `, except ${other.map(esc).join("; ")}` : ""}. A ${p} runs from the last close before it to the last close in it.</p>`;
+  if (!big && !chart && !table) return part("At a glance", sub, `<p class="body-6 mute">NSE did not answer when this report was written, so it has no index figures.</p>`, false, "r");
+  return part("At a glance", sub, `<div class="rglance">${big}${chart}</div>${table}${note}`, false, "r");
+}
+function daysPart(r) {
+  const tl = ((r.report || {}).timeline || []).filter((t) => t && t.text), wk = r.kind !== "month";
+  if (!tl.length) return "";
+  const at = (d) => (CH ? CH.pts.findIndex((q) => q.date === d) : -1), mo = new RegExp(` of ${MONTHS[+r.to.slice(5, 7) - 1]}\\b`);
+  const items = tl.map((t, i) => {
+    const iso = wk && /^\d{4}-\d\d-\d\d$/.test(t.date || "") ? t.date : null, pt = iso ? at(iso) : -1;
+    return `<li class="tl-i"${pt > 0 ? ` data-pt="${pt}"` : ""} style="--i:${i}"><div class="tl-when"><p class="title-4">${esc(iso ? dayTxt(iso) : String(t.when || "").replace(mo, ""))}</p>
+      ${ok(t.nifty_pct) ? `<p class="caption-5 num ${dir(t.nifty_pct)}">${pctH(t.nifty_pct)}<span class="vh"> Nifty 50</span></p>` : ""}</div>
+      <i class="tl-dot ${ok(t.nifty_pct) ? dir(t.nifty_pct) : ""}" aria-hidden="true"></i><div class="tl-body"><p class="body-3">${esc(t.text)}</p>${chips(t.ids)}</div></li>`;
+  }).join("");
+  return part(wk ? "Day by day" : "Week by week", wk ? "What moved the market each session, with the Nifty 50 move from NSE" : "What defined each week of the month", `<ol class="tl${wk ? "" : " mo"}">${items}</ol>`, false, "r");
+}
+const repFlowHead = (fl) => fl.map((x, i) => `${i ? x.name.charAt(0).toLowerCase() + x.name.slice(1) : x.name} ${x.net >= 0 ? "bought" : "sold"}`).join(", ");
+function moneyPart(r) {
+  const f = r.figures || {}, p = per(r), n = (f.indices || []).find((q) => q.name === "Nifty 50"), sessions = (n && n.sessions) || 0;
+  const secs = (f.sectors || []).filter((s) => ok(s.pct)).sort((a, b) => b.pct - a.pct);
+  const mx = Math.max(0.5, ...secs.map((s) => Math.abs(s.pct)));
+  const bars = secs.length ? `<div><h5 class="title-3 sub-h">${esc(sectorHead(secs))}</h5>${sectorBars(secs, mx)}</div>` : `<p class="body-6 mute">NSE did not give sector figures for this ${p}.</p>`;
+  const fl = (f.flows || []).filter((x) => ok(x.net)), fmx = Math.max(1, ...fl.map((x) => Math.abs(x.net)));
+  const flows = `<div class="stack"><h5 class="title-3">${fl.length ? esc(repFlowHead(fl)) : "Money flows"}</h5>${fl.length ? `<div class="flows">${fl.map((x) => `<div><div class="flow-top"><span class="title-4">${esc(x.name)}</span><span class="num ${dir(x.net)}">${x.net >= 0 ? "+" : "−"}₹${nf(Math.abs(x.net), 0)} cr</span></div>${dbar(x.net, fmx)}
+      <p class="caption-5 mute">${sessions && x.days < sessions ? `Net over ${x.days} of the ${sessions} sessions in the cash market. The page has no record of the rest.` : `Net over ${x.days} ${x.days === 1 ? "session" : "sessions"} in the cash market.`}</p></div>`).join("")}</div>` : `<p class="body-6 mute">The page had no fund flow figures for this ${p}.</p>`}</div>`;
+  const px = (f.prices || []).filter((q) => q && ok(q.to));
+  const row = (q) => {
+    const usd = q.name === "USD/INR", cur = usd ? "₹" : "$";
+    const said = usd && ok(q.pct) && q.pct ? `The dollar got ${nf(Math.abs(q.pct))}% ${q.pct < 0 ? "cheaper, so the rupee gained" : "dearer, so the rupee lost ground"}. ` : "";
+    return `<div class="rpx"><div class="flow-top"><span class="title-4">${esc(q.name)}${q.unit && !usd ? ` <span class="caption-5 mute">${esc(q.unit)}</span>` : ""}</span><span class="num ${usd ? rupeeCls(q.pct) : dir(q.pct)}">${pctH(q.pct)}</span></div>
+      <p class="num body-6">${ok(q.from) ? `${cur}${nf(q.from)} to ` : ""}${cur}${nf(q.to)}</p><p class="caption-5 mute">${esc(said)}${esc(q.source || "")}</p></div>`;
+  };
+  const missing = ["Gold", "Brent crude"].filter((nm) => !px.some((q) => q.name === nm));
+  const prices = `<div class="stack"><h5 class="title-3">Rupee and commodities</h5>${px.map(row).join("")}
+    ${missing.length ? `<p class="caption-5 mute">${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not in this report, because the page had not kept a close from before the ${p} began. Later reports include ${missing.length > 1 ? "them" : "it"}.</p>` : ""}</div>`;
+  return part("Sectors and money", `Sector indices from NSE, fund flows and the rupee over the ${p}`, `<div class="cols">${bars}<div class="stack">${flows}${prices}</div></div>`, false, "r");
+}
+
+/* The Nifty 50 line for the report: drawn in on first view, with a crosshair and a tooltip on pointer,
+   touch and the arrow keys. A single series, so the title names it and there is no legend box. */
+let CH = null, chActive = -1;
+function chartData(r) {
+  const f = r.figures || {}, n = (f.indices || []).find((q) => q.name === "Nifty 50");
+  const path = (f.nifty_path || []).filter((q) => q && ok(q.close) && q.date);
+  if (!n || !ok(n.from) || path.length < 2) return null;
+  return { per: per(r), base: n.from, pts: [{ start: true, close: n.from, date: null, pct: null }, ...path.map((q) => ({ date: q.date, close: q.close, pct: q.pct }))] };
+}
+function niceStep(span, n) {
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+function drawChart() {
+  const box = $("rcPlot");
+  if (!box || !CH) return;
+  const W = Math.max(240, Math.round(box.clientWidth)), narrow = W < 480, H = narrow ? 200 : 240;
+  const L = 52, Rp = 16, T = 16, Bm = 28, n = CH.pts.length;
+  const vals = CH.pts.map((q) => q.close);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.15 || hi * 0.005;
+  lo -= pad; hi += pad;
+  const step = niceStep(hi - lo, 4), ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const x = (i) => L + (i * (W - L - Rp)) / (n - 1), y = (v) => T + ((hi - v) * (H - T - Bm)) / (hi - lo);
+  CH.geo = { x, y, W, H, L, Rp, T, Bm };
+  const every = n <= 8 ? 1 : Math.ceil((n - 1) / (narrow ? 4 : 6)), labels = [];
+  for (let i = n - 1; i >= 1; i -= every) labels.push(i);
+  const lab = (q) => (narrow || CH.per === "month" ? (CH.per === "month" && !narrow ? dShort(q.date) : String(+q.date.slice(8, 10))) : dayTxt(q.date, { weekday: "short", day: "numeric" }).replace(",", ""));
+  const line = CH.pts.map((q, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(q.close).toFixed(1)}`).join("");
+  const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false">
+    <g class="rc-grid">${ticks.map((v) => `<line x1="${L}" x2="${W - Rp}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${nf(v, 0)}</text>`).join("")}</g>
+    <line class="rc-base" x1="${L}" x2="${W - Rp}" y1="${y(CH.base).toFixed(1)}" y2="${y(CH.base).toFixed(1)}"/>
+    <g class="rc-x">${labels.map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${i === n - 1 ? "end" : "middle"}">${esc(lab(CH.pts[i]))}</text>`).join("")}</g>
+    <line class="rc-cross" id="rcCross" x1="0" x2="0" y1="${T}" y2="${H - Bm}"/>
+    <path class="rc-line" d="${line}" pathLength="1"/>
+    <g>${CH.pts.map((q, i) => `<circle class="rc-dot ${q.start ? "s" : dir(q.pct)}" cx="${x(i).toFixed(1)}" cy="${y(q.close).toFixed(1)}" r="4" style="--i:${i}"/>`).join("")}</g></svg>`;
+  box.querySelector("svg").outerHTML = svg;
+  if (chActive >= 0) setActive(chActive, false);
+}
+const readout = (q) => q.start ? `Before the ${CH.per}: the Nifty 50 closed at ${nf(q.close)}.`
+  : `${dayTxt(q.date, { weekday: "long", day: "numeric", month: "short" })}: the Nifty 50 closed at ${nf(q.close)}${ok(q.pct) ? `, ${q.pct > 0 ? "up" : q.pct < 0 ? "down" : "flat"}${q.pct ? ` ${nf(Math.abs(q.pct))}%` : ""} on the day` : ""}.`;
+function setActive(i, say = true) {
+  const box = $("rcPlot");
+  if (!box || !CH || !CH.geo) return;
+  chActive = i;
+  box.querySelectorAll(".rc-dot").forEach((d, k) => d.classList.toggle("on", k === i));
+  document.querySelectorAll(".tl-i[data-pt]").forEach((li) => li.classList.toggle("hot", +li.dataset.pt === i));
+  const tip = $("rcTip"), cross = $("rcCross");
+  if (i < 0) { tip.hidden = true; if (cross) cross.classList.remove("on"); return; }
+  const q = CH.pts[i], { x, y, W } = CH.geo, px = x(i), py = y(q.close);
+  cross.classList.add("on");
+  cross.style.transform = `translateX(${px.toFixed(1)}px)`;
+  const was = !tip.hidden;
+  tip.innerHTML = `<span class="caption-4">${q.start ? `Before the ${CH.per}` : esc(dayTxt(q.date))}</span><span class="num body-5">${nf(q.close)}</span>${q.start ? `<span class="caption-5 mute">Last ${CH.per}’s close</span>` : ok(q.pct) ? `<span class="caption-5 ${dir(q.pct)}">${pctH(q.pct)}</span>` : ""}`;
+  tip.hidden = false;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const left = px + 12 + tw > W ? px - 12 - tw : px + 12, top = Math.max(0, py - th - 8);
+  if (!was) tip.style.transition = "none";
+  tip.style.transform = `translate(${Math.max(0, left).toFixed(1)}px, ${top.toFixed(1)}px)`;
+  if (!was) { void tip.offsetWidth; tip.style.transition = ""; }
+  if (say) $("rcRead").textContent = readout(q);
+}
+// The chart and the tab line follow their own boxes: a window resize, the Aa text size or a scrollbar.
+let repRO = null;
+function wireChart() {
+  chActive = -1;
+  if (repRO) repRO.disconnect();
+  const box = $("rcPlot"), tabs = document.querySelector(".rtabs");
+  if ("ResizeObserver" in window) {
+    let w = box ? box.clientWidth : 0, tw = tabs ? tabs.clientWidth : 0;
+    repRO = new ResizeObserver(() => requestAnimationFrame(() => {
+      const nb = $("rcPlot"), nt = document.querySelector(".rtabs");
+      if (nb && nb.clientWidth !== w) { w = nb.clientWidth; drawChart(); }
+      if (nt && nt.clientWidth !== tw) { tw = nt.clientWidth; placeInd(false); }
+    }));
+    if (box) repRO.observe(box);
+    if (tabs) repRO.observe(tabs);
+  }
+  if (!box || !CH) return;
+  const near = (e) => {
+    const r = box.getBoundingClientRect(), g = CH.geo, n = CH.pts.length, z = r.width / g.W || 1;   // z: the Aa text size zoom
+    return Math.max(0, Math.min(n - 1, Math.round((((e.clientX - r.left) / z - g.L) * (n - 1)) / (g.W - g.L - g.Rp))));
+  };
+  box.addEventListener("pointermove", (e) => { const i = near(e); if (i !== chActive) setActive(i); });
+  box.addEventListener("pointerdown", (e) => setActive(near(e)));
+  box.addEventListener("pointerleave", () => { if (document.activeElement !== box) setActive(-1, false); });
+  box.addEventListener("focus", () => { if (chActive < 0) setActive(CH.pts.length - 1); });
+  box.addEventListener("blur", () => setActive(-1, false));
+  box.addEventListener("keydown", (e) => {
+    const n = CH.pts.length, k = { ArrowRight: chActive + 1, ArrowLeft: chActive - 1, Home: 0, End: n - 1 }[e.key];
+    if (k == null) return;
+    e.preventDefault();
+    setActive(Math.max(0, Math.min(n - 1, k)));
+  });
+}
+// The Nifty move counts up from zero the first time it is seen.
+let countObs = null;
+function countIn(root) {
+  if (calm.matches || !("IntersectionObserver" in window)) return;
+  if (!countObs) countObs = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (!en.isIntersecting) return;
+    countObs.unobserve(en.target);
+    const el = en.target, to = Number(el.dataset.count), t0 = performance.now(), dur = 1100;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur), v = to * (1 - Math.pow(1 - p, 4));
+      el.textContent = pctTxt(Math.round(v * 100) / 100);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { el.textContent = pctTxt(to); }, dur + 150);
+  }), { rootMargin: "0px 0px -10% 0px" });
+  root.querySelectorAll("[data-count]").forEach((el) => { el.textContent = pctTxt(0); countObs.observe(el); });
+}
+// On Today, a line that a new report is ready, until it has been opened.
+function repNudge() {
+  const r = newestRep();
+  if (!r || opened(r.id) || !r.generated_at || Date.now() - new Date(r.generated_at) > 8 * 864e5) return "";
+  return `<section class="rnudge" aria-labelledby="rnT"><p class="kick"><span class="title-4">New ${r.kind === "month" ? "monthly" : "weekly"} report</span><span class="caption-5 mute">${esc(r.label)}, ${esc(r.span)}</span></p>
+    ${r.headline ? `<h3 class="heading-6" id="rnT">${esc(r.headline)}</h3>` : `<h3 class="heading-6" id="rnT">${esc(r.label)}</h3>`}<p><button type="button" class="linkish body-5" data-gorep="${esc(r.id)}">Read the report</button></p></section>`;
+}
+
+/* ---------------- 4. calendar: from tomorrow (today's events sit in Today) ---------------- */
 const CAL_TABS = [["all", "Everything"], ["big", "Big events"], ["india", "India"], ["world", "World"], ["ipo", "IPOs"], ["results", "Results"]];
 const monday = (iso) => addDays(iso, -((weekday(iso) + 6) % 7));
 function renderCalendar() {
@@ -621,7 +974,7 @@ function renderCalendar() {
     ${body || `<div class="empty"><h3 class="heading-6">Nothing here</h3><p class="body-6 mute">${all.length ? "No events match this filter. Try Everything." : "The calendar fills from NSE, the Fed, the RBI and Forex Factory at each update."}</p></div>`}`;
 }
 
-/* ---------------- 4. rupee ---------------- */
+/* ---------------- 5. rupee ---------------- */
 const rupeeCls = (v) => dir(-(v || 0));
 const fxLegend = () => `<p class="legend caption-4"><span class="down"><i class="ar u" aria-hidden="true"></i>Red: the currency got dearer, the rupee weakened</span><span class="up"><i class="ar d" aria-hidden="true"></i>Green: the currency got cheaper, the rupee strengthened</span></p>`;
 function renderRupee() {
@@ -656,7 +1009,7 @@ function renderRupee() {
     <p class="caption-5 mute fx-note">Business Insider for live rates, the European Central Bank's daily reference rates (via Frankfurter) for history. The UAE dirham is pegged at 3.6725 to the dollar, so its rate follows the dollar.</p>`;
 }
 
-/* ---------------- 5. prices (sector moves and fund flows are in the briefing, not repeated here) ---------------- */
+/* ---------------- 6. prices (sector moves and fund flows are in the briefing, not repeated here) ---------------- */
 const td = (v, cls = "") => `<td class="${cls} ${dir(v)}">${pctH(v)}</td>`;
 const rcell = (lo, hi, v, cls = "", name = "") => `<td class="rcell ${cls}">${rng("", lo, hi, v, "", 2, name) || "–"}</td>`;
 const verb = (q) => !q || !ok(q.pct) ? "" : !q.pct ? `${q.name} flat` : `${q.name} ${q.pct > 0 ? "up" : "down"} ${nf(Math.abs(q.pct))}%`;
@@ -693,7 +1046,7 @@ function exHTML(s) {
     if (e.numbers && e.numbers.length) h += `<h3 class="title-3">Key numbers</h3><ul class="ex-nums">${e.numbers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
     h += `<p class="caption-5 mute">AI explainer written from the ${esc(e.from || "article")}${e.via ? ` (${esc(e.via)})` : ""}.</p>`;
   } else {
-    h += `<p class="body-3">${esc(s.summary || "")}</p><p class="caption-5 mute">No AI explainer for this story. Explainers are written for the most important stories in each briefing.</p>`;
+    h += `${s.summary ? `<p class="body-3">${esc(s.summary)}</p>` : ""}<p class="caption-5 mute">No AI explainer for this story. Explainers are written for the most important stories in each briefing.</p>`;
   }
   const others = (s.sources || []).filter((o) => o.link !== s.link);
   if (others.length) h += `<p class="caption-5 mute">Also covered by ${others.map((o) => `<a href="${esc(o.link)}" target="_blank" rel="noopener noreferrer">${esc(o.source)}</a>`).join(", ")}</p>`;
@@ -768,8 +1121,8 @@ function renderAlerts() {
    until you go back. */
 function renderPage() {
   S.day = istNow().iso;
-  renderToday(); renderNews(); renderCalendar(); renderRupee(); renderPrices();
-  glossary($("v-today")); glossary($("v-news"));
+  renderToday(); renderNews(); renderReports(); renderCalendar(); renderRupee(); renderPrices();
+  glossary($("v-today")); glossary($("v-news")); glossary($("v-reports"));
   placeTips();
   rollNumbers($("v-today"));
   growIn($("v-news"));
@@ -1004,7 +1357,7 @@ async function boot() {
   indexStories();
   recordVisit();
   renderHeader();
-  await loadBriefs();
+  await Promise.all([loadBriefs(), loadReport()]);
   renderDay();
   renderHabit();
   renderPage();
@@ -1025,7 +1378,7 @@ async function tick() {
   renderHeader();
   if (istNow().iso !== S.day) {
     recordVisit(); renderHabit(); S.open.clear();
-    await loadBriefs();
+    await Promise.all([loadBriefs(), loadReport()]);
     renderPage();
     $("edStatus").textContent = "A new day: Today starts again, and yesterday’s stories moved to News.";
   } else if (changed) { renderToday(); glossary($("v-today")); rollNumbers($("v-today")); }
@@ -1037,12 +1390,12 @@ async function refresh() {
   try {
     const nd = await unseal(await fetchRaw("data/latest.json"));
     if (!nd || nd.generated_at === D.generated_at) return;
-    const wasLatest = briefFile === D.latest_briefing;
+    const wasLatest = briefFile === D.latest_briefing, nw = newestRep(), wasNewest = !nw || repId === nw.id;
     D = nd;
     D.sections = Array.isArray(D.sections) ? D.sections : [];
     if (wasLatest) briefFile = D.latest_briefing;
     indexStories();
-    await loadBriefs();
+    await Promise.all([loadBriefs(), loadReport(wasNewest)]);
     renderHeader();
     renderDay();
     renderPage();
@@ -1115,6 +1468,18 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  const rt = e.target.closest(".rtab[data-rep]");
+  if (rt) { if (rt.getAttribute("aria-selected") !== "true") selectRep(rt.dataset.rep); return; }
+  const rm = e.target.closest("[data-rmonth]");
+  if (rm) {
+    const m = rm.dataset.rmonth, best = reps().filter((r) => r.to.slice(0, 7) === m).sort((a, b) => (b.kind === "month") - (a.kind === "month") || b.to.localeCompare(a.to))[0];   // the whole month first
+    if (best && best.id !== repId) selectRep(best.id).then(() => { const b = document.querySelector(`[data-rmonth="${m}"]`); if (b) b.focus(); });
+    return;
+  }
+  const rr = e.target.closest("[data-rretry]");
+  if (rr) { const en = reps().find((r) => r.id === rr.dataset.rretry); if (en) { delete RP[en.file]; selectRep(en.id, false, true); } return; }
+  const gr = e.target.closest("[data-gorep]");
+  if (gr) { const id = gr.dataset.gorep; go("reports"); if (id !== repId) selectRep(id); return; }
   const qo = e.target.closest(".qz-o");
   if (qo && !qo.disabled) { answer(qo); return; }
   if (e.target.closest("#todNext")) { todOff++; const b = $("p-term-of-the-day-b"); if (b) { b.innerHTML = todBody(); $("todNext").focus(); } return; }
@@ -1165,6 +1530,31 @@ document.addEventListener("change", (e) => {
   }
 });
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); });
+// Report tabs: the arrow keys, Home and End move between the reports that are ready.
+document.addEventListener("keydown", (e) => {
+  const t = e.target.closest && e.target.closest(".rtab");
+  if (!t || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  const tabs = [...document.querySelectorAll(".rtab[data-rep]")], i = tabs.indexOf(t);
+  if (!tabs.length) return;
+  e.preventDefault();
+  const k = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (Math.max(0, i) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  selectRep(tabs[k].dataset.rep, true);
+});
+// A day in the report's timeline lights up its point on the chart, and the other way round.
+document.addEventListener("mouseover", (e) => {
+  const li = e.target.closest && e.target.closest(".tl-i[data-pt]");
+  if (li && !li.contains(e.relatedTarget)) setActive(+li.dataset.pt, false);
+});
+document.addEventListener("mouseout", (e) => {
+  const li = e.target.closest && e.target.closest(".tl-i[data-pt]");
+  if (li && !li.contains(e.relatedTarget) && document.activeElement !== $("rcPlot")) setActive(-1, false);
+});
+document.addEventListener("focusin", (e) => { const li = e.target.closest && e.target.closest(".tl-i[data-pt]"); if (li) setActive(+li.dataset.pt, false); });
+document.addEventListener("focusout", (e) => {
+  const li = e.target.closest && e.target.closest(".tl-i[data-pt]"), to = e.relatedTarget;
+  if (li && !(to && (li.contains(to) || to === $("rcPlot")))) setActive(-1, false);
+});
+
 $("lockBtn").addEventListener("click", async () => { await forgetDeviceKey(); dropOldPassword(); location.reload(); });
 
 // Aa menu: text size and theme, kept in this browser. gate.js applies them before the first paint.
@@ -1185,7 +1575,7 @@ disp.addEventListener("click", (e) => {
   if (sz) { if (sz.dataset.sizeSet) r.dataset.size = sz.dataset.sizeSet; else delete r.dataset.size; savePref("nd-size", sz.dataset.sizeSet); }
   if (th) { if (th.dataset.themeSet) r.dataset.theme = th.dataset.themeSet; else delete r.dataset.theme; savePref("nd-theme", th.dataset.themeSet); }
   if (sz || th) showPrefs();
-  if (sz) placeTips();
+  if (sz) { placeTips(); drawChart(); placeInd(false); }
 });
 disp.addEventListener("keydown", (e) => { if (e.key === "Escape" && disp.open) { disp.open = false; disp.querySelector("summary").focus(); } });
 document.addEventListener("click", (e) => { if (disp.open && !disp.contains(e.target)) disp.open = false; });

@@ -9,8 +9,8 @@ GitHub for free: no Claude, no server, no monthly bill.
   An open page picks up the new data by itself every 10 minutes. If the data is over 75 minutes old, the
   "Updated" time at the top turns red and says how old it is.
 - **One page, read by date**: Today (only what was published since midnight India time, with the morning
-  and evening briefs as short summaries), then News (yesterday's stories and the full briefing), Calendar,
-  Rupee and Prices, one after another as you scroll. Alerts opens from its own menu item. Each topic keeps
+  and evening briefs as short summaries), then News (yesterday's stories and the full briefing), Reports,
+  Calendar, Rupee and Prices, one after another as you scroll. Alerts opens from its own menu item. Each topic keeps
   up to 40 stories from today and 40 from yesterday, and yesterday's stories are carried forward from run to
   run, so yesterday stays complete even after the feeds drop them.
 - **Twice a day** (the first run after 7 AM and after 4 PM India time) Google Gemini reads those articles and writes:
@@ -21,6 +21,18 @@ GitHub for free: no Claude, no server, no monthly bill.
   - a follow-up on stories from the previous briefing
   - detailed explainers for the 30 or so most important stories, written from the full article text
     (a story already explained in one of the last three briefings keeps that explainer, so the AI is not asked twice)
+- **Every Saturday** (the first run after 10 AM India time) it writes a **weekly report** for Saturday to
+  Friday, and **on the 1st of every month** a **monthly report** for the month before. They live in the Reports
+  section, so a day or a week you could not read is never lost:
+  - the Nifty 50 move with a chart of every close, the other indices with their range, all 16 sector indices
+    (all from NSE's own history), foreign and domestic fund flows, the rupee against the dollar (ECB), and
+    gold and Brent crude from the page's own record of evening closes
+  - day by day for a week (week by week for a month), how the period unfolded, cause and effect, themes,
+    government and RBI/SEBI, companies, world and commodities, and what comes next
+  - the AI reads that period's briefings (and, for a month, its weekly reports). Each report is one Gemini
+    request, so four or five a month fit easily in the free tier. Weekly reports are kept for this month and
+    the last one, monthly reports for a year. The briefings behind them are kept, encrypted, in `state/digests/`
+    for 40 days and are not shown on the page.
 - Every AI point shows its sources. Points the AI can't tie to a real story are thrown away
   automatically, and market numbers come straight from the data sources, never from the AI.
 - Party and election politics is filtered out, in India and abroad. Government policy, budgets, RBI, SEBI
@@ -61,9 +73,12 @@ scripts/build.py     main script, run by GitHub every 30 minutes
 scripts/feeds.py     fetches and cleans the news
 scripts/markets.py   fetches the market numbers
 scripts/ai.py        talks to Gemini (the instructions to the AI are here)
+scripts/reports.py   the weekly and monthly reports: when they are due, their figures and the AI's instructions
 scripts/lock.py      encrypts the data with your password
 site/                the web page (index.html, style.css, app.js)
-site/data/           data the page reads; briefings/ keeps only today, yesterday and the day before (6 at most)
+site/data/           data the page reads; briefings/ keeps only today, yesterday and the day before (6 at most),
+                     reports/ the weekly and monthly reports
+state/               the page's own records, all encrypted: briefing digests for the reports, evening closes, fund flows
 .github/workflows/update-news.yml   builds and publishes the page (and GitHub's own schedule, as a backup)
 .github/workflows/timer.yml         the heartbeat that starts Update news about every 30 minutes
 ```
@@ -78,6 +93,8 @@ site/data/           data the page reads; briefings/ keeps only today, yesterday
 - **Change how often it updates:** Settings → Environments → timer → change the wait timer (25 means about every 27 minutes).
 - **Use a stronger AI:** turn on billing in Google AI Studio, then put `"gemini-4-carbon"` first in `BRIEF_MODELS` in scripts/sources.py.
 - **Write a briefing right now:** on GitHub, open Actions → Update news → Run workflow → choose morning or evening.
+- **Write a report right now:** Actions → Update news → Run workflow → in "report" choose week (the last
+  complete Saturday to Friday) or month (the last complete month). It replaces that report if it already exists.
 
 You can paste any of these files into Gemini and ask it to make a change. The comments explain each part.
 
@@ -107,6 +124,10 @@ stops, the hourly schedule in `timer.yml` restarts it, or press Actions → Time
   morning or evening got an answer from Gemini but still could not save a briefing. To protect your free
   quota it stops there, and the next morning or evening tries again on its own. To force one now:
   Actions → Update news → Run workflow → pick morning or evening.
+- **A report is missing** on a Saturday or the 1st: the log of the first Update news run after 10 AM IST says
+  why. "is due; it waits for the next run" means that run wrote a briefing, and the next run writes the report.
+  "not written: no briefings" means no briefing was saved that week, so there was nothing to report. "tries
+  already used Gemini tokens" works like the briefing guard above. To write it now, see Common changes.
 - **How many tokens a briefing used**: open an Update news run around 7 AM or 4 PM IST and look for the
   line "Gemini use this run". Your Google totals are on the usage page of Google AI Studio.
 - **GitHub pauses schedules** in repositories with no activity for 60 days. The twice-daily briefing commits
